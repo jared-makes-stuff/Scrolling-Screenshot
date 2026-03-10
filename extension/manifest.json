@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "Rendered Capture",
+  "version": "0.1.0",
+  "description": "Capture rendered web content and export as PDF or PNG (full page, scrollable element, or document pages).",
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Capture",
+    "default_icon": "public/logo.png"
+  },
+  "icons": {
+    "16": "public/logo.png",
+    "48": "public/logo.png",
+    "128": "public/logo.png"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "permissions": [
+    "activeTab",
+    "tabs",
+    "scripting",
+    "storage",
+    "downloads",
+    "offscreen",
+    "webNavigation",
+    "debugger"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ]
+}

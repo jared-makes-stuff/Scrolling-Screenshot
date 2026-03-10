@@ -1,0 +1,357 @@
+<!doctype html>
+<html>
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="ui.css" />
+  <link rel="stylesheet" href="editor.css" />
+  <title>Capture Editor</title>
+</head>
+
+<body>
+  <header class="topbar">
+    <div>
+      <h1>Capture Editor</h1>
+      <p class="note" id="subtitle">Edit, crop, and export your capture.</p>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside id="edit-panel" class="panel">
+      <div class="panel-block">
+        <h2>Tools</h2>
+        <div class="tool-grid tool-grid--icons">
+          <button type="button" class="tool-button active" data-tool="select">
+            <span class="tool-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <path d="M4 3l14 8-6 2 4 8-3 1-4-8-5 4z" />
+              </svg>
+            </span>
+            <span class="tool-label">Select</span>
+          </button>
+          <button type="button" class="tool-button" data-tool="crop">
+            <span class="tool-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <path d="M4 7h6M7 4v6M20 17h-6M17 20v-6M9 9h8v8H9z" />
+              </svg>
+            </span>
+            <span class="tool-label">Crop</span>
+          </button>
+          <button type="button" class="tool-button" data-tool="draw">
+            <span class="tool-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <path d="M4 20l4-1 9-9-3-3-9 9-1 4z" />
+                <path d="M13 6l3 3" />
+              </svg>
+            </span>
+            <span class="tool-label">Draw</span>
+          </button>
+          <button type="button" class="tool-button" data-tool="shape">
+            <span class="tool-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <rect x="4" y="4" width="8" height="8" rx="1" />
+                <circle cx="16.5" cy="16.5" r="4" />
+              </svg>
+            </span>
+            <span class="tool-label">Shape</span>
+          </button>
+          <button type="button" class="tool-button" data-tool="erase">
+            <span class="tool-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <path d="M4 15l6-6 6 6-4 4H6z" />
+                <path d="M14 9l6 6" />
+              </svg>
+            </span>
+            <span class="tool-label">Erase</span>
+          </button>
+          <button type="button" class="tool-button" data-tool="text">
+            <span class="tool-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <path d="M4 6h16M12 6v12" />
+              </svg>
+            </span>
+            <span class="tool-label">Text</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="properties-section" class="panel-block">
+        <h2>Properties</h2>
+        <div id="crop-options" class="tool-group" data-tools="crop">
+          <label class="small">Crop actions</label>
+          <button type="button" id="applyCropBtn" class="action-button">Apply Crop</button>
+          <button type="button" id="resetCropBtn" class="action-button secondary">Reset</button>
+        </div>
+        <div id="shape-options" class="tool-group" data-tools="shape">
+          <label class="small">Shape type</label>
+          <div class="shape-grid" id="shapeType">
+            <button type="button" class="shape-button active" data-shape="rect">
+              <span class="shape-icon rect"></span>
+              <span class="shape-label">Rect</span>
+            </button>
+            <button type="button" class="shape-button" data-shape="ellipse">
+              <span class="shape-icon ellipse"></span>
+              <span class="shape-label">Oval</span>
+            </button>
+            <button type="button" class="shape-button" data-shape="triangle">
+              <span class="shape-icon triangle"></span>
+              <span class="shape-label">Tri</span>
+            </button>
+            <button type="button" class="shape-button" data-shape="arrow">
+              <span class="shape-icon arrow"></span>
+              <span class="shape-label">Arrow</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="stroke-color-group" class="tool-group" data-tools="draw shape text">
+          <label class="small" for="strokeColor">Stroke color</label>
+          <input id="strokeColor" type="color" value="#48c0ff" />
+        </div>
+
+        <div id="stroke-width-group" class="tool-group" data-tools="draw shape">
+          <label class="small" for="strokeWidth">Stroke width</label>
+          <div class="inline">
+            <input id="strokeWidth" type="range" min="1" max="14" step="1" />
+            <span id="strokeWidthValue" class="range-value">4</span>
+          </div>
+        </div>
+
+        <div id="fill-options" class="tool-group" data-tools="shape">
+          <label class="small" for="fillEnabled">Fill shape</label>
+          <div class="inline">
+            <input id="fillEnabled" type="checkbox" />
+            <span class="small">Use fill color</span>
+          </div>
+        </div>
+
+        <div class="tool-group" id="fill-color-group" data-tools="shape">
+          <label class="small" for="fillColor">Fill color</label>
+          <input id="fillColor" type="color" value="#1a9bd7" />
+        </div>
+
+        <div id="font-size-group" class="tool-group" data-tools="text">
+          <label class="small" for="fontSize">Text size</label>
+          <div class="inline">
+            <input id="fontSize" type="range" min="10" max="48" step="1" />
+            <span id="fontSizeValue" class="range-value">18</span>
+          </div>
+        </div>
+
+        <div id="font-family-group" class="tool-group" data-tools="text">
+          <label class="small" for="fontFamily">Font</label>
+          <select id="fontFamily">
+            <option value="&quot;Trebuchet MS&quot;, &quot;Segoe UI&quot;, Tahoma, sans-serif">
+              Trebuchet
+            </option>
+            <option value="&quot;Georgia&quot;, &quot;Times New Roman&quot;, serif">Georgia</option>
+            <option value="&quot;Palatino Linotype&quot;, &quot;Book Antiqua&quot;, Palatino, serif">
+              Palatino
+            </option>
+            <option value="&quot;Arial&quot;, &quot;Helvetica&quot;, sans-serif">Arial</option>
+            <option value="&quot;Verdana&quot;, &quot;Geneva&quot;, sans-serif">Verdana</option>
+            <option value="&quot;Courier New&quot;, Courier, monospace">Courier</option>
+          </select>
+        </div>
+
+        <div id="text-style-group" class="tool-group" data-tools="text">
+          <label class="small">Style</label>
+          <div class="inline text-style-controls">
+            <label class="style-toggle">
+              <input id="textBold" type="checkbox" />
+              Bold
+            </label>
+            <label class="style-toggle">
+              <input id="textItalic" type="checkbox" />
+              Italic
+            </label>
+            <label class="style-toggle">
+              <input id="textUnderline" type="checkbox" />
+              Underline
+            </label>
+          </div>
+        </div>
+
+        <div id="text-baseline-group" class="tool-group" data-tools="text">
+          <label class="small" for="textBaseline">Baseline</label>
+          <select id="textBaseline">
+            <option value="normal">Normal</option>
+            <option value="superscript">Superscript</option>
+            <option value="subscript">Subscript</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="panel-block">
+        <h2>View</h2>
+        <div id="zoom-group" class="tool-group">
+          <label class="small">Zoom</label>
+          <div class="inline">
+            <button type="button" id="zoomOut">-</button>
+            <button type="button" id="zoomIn">+</button>
+            <span id="zoomValue" class="range-value">100%</span>
+          </div>
+          <div class="small">Ctrl + scroll to zoom.</div>
+        </div>
+        <div class="tool-group">
+          <label class="small" for="previewScale">Preview quality</label>
+          <select id="previewScale">
+            <option value="1">Full (100%)</option>
+            <option value="0.75">High (75%)</option>
+            <option value="0.5">Medium (50%)</option>
+            <option value="0.35">Low (35%)</option>
+          </select>
+          <div class="small">Lower preview quality improves performance.</div>
+        </div>
+      </div>
+
+      <div class="panel-block">
+        <h2>Actions</h2>
+        <div class="actions">
+          <button type="button" id="undo">Undo</button>
+          <button type="button" id="clear">Clear</button>
+        </div>
+      </div>
+    </aside>
+
+    <section class="stage">
+      <div id="stage-scroll">
+        <canvas id="editor-canvas"></canvas>
+        <textarea id="text-input" class="text-input hidden" spellcheck="false"></textarea>
+      </div>
+    </section>
+
+    <aside id="export-panel" class="panel">
+      <h2>Export</h2>
+      <form id="export-form">
+        <div class="field">
+          <label for="exportFormat">Format</label>
+          <select id="exportFormat">
+            <option value="pdf">PDF</option>
+            <option value="png">PNG (image)</option>
+          </select>
+        </div>
+
+        <div id="png-options">
+          <div class="field">
+            <label for="exportPngLossless">Lossless PNG</label>
+            <input id="exportPngLossless" type="checkbox" />
+          </div>
+          <div class="field">
+            <label for="exportPngQuality">Compressed quality</label>
+            <div class="inline">
+              <input id="exportPngQuality" type="range" min="0.4" max="1" step="0.02" />
+              <span id="exportPngQualityValue" class="range-value">0.92</span>
+            </div>
+          </div>
+          <div class="small">Compressed output uses JPEG when lossless is off.</div>
+        </div>
+
+        <div id="pdf-options">
+          <div class="field">
+            <label for="pdfLayout">Output</label>
+            <select id="pdfLayout">
+              <option value="paged">Paged</option>
+              <option value="continuous">Continuous</option>
+              <option value="detected">Detected pages</option>
+            </select>
+          </div>
+          <div id="pdf-page-settings">
+            <div class="field">
+              <label for="pdfPageSize">Page size</label>
+              <select id="pdfPageSize">
+                <option value="A3">A3</option>
+                <option value="A4">A4</option>
+                <option value="A5">A5</option>
+                <option value="Letter">Letter</option>
+                <option value="Legal">Legal</option>
+                <option value="Tabloid">Tabloid</option>
+                <option value="Ledger">Ledger</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="pdfOrientation">Orientation</label>
+              <select id="pdfOrientation">
+                <option value="portrait">Portrait</option>
+                <option value="landscape">Landscape</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="pdfMargins">Margins</label>
+              <select id="pdfMargins">
+                <option value="none">None</option>
+                <option value="small">Small</option>
+                <option value="normal">Normal</option>
+              </select>
+            </div>
+          </div>
+          <div id="pdf-scale-settings">
+            <div class="field">
+              <label for="pdfScaleMode">Scale</label>
+              <select id="pdfScaleMode">
+                <option value="fit">Fit to width</option>
+                <option value="100">100%</option>
+                <option value="custom">Custom</option>
+              </select>
+            </div>
+            <div class="field" id="pdf-scale-custom">
+              <label for="pdfScaleCustom">Custom scale</label>
+              <input id="pdfScaleCustom" type="number" min="0.1" max="3" step="0.05" />
+            </div>
+          </div>
+          <div id="pdf-detect-settings">
+            <div class="field">
+              <label for="docDetectionProfile">Detection profile</label>
+              <select id="docDetectionProfile">
+                <option value="default">Default</option>
+                <option value="dark">Dark viewer</option>
+                <option value="borderless">Borderless/shadow</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="docPaddingInset">Page padding (px)</label>
+              <input id="docPaddingInset" type="number" min="0" max="24" step="1" />
+            </div>
+            <div class="field">
+              <label for="docDedupePages">De-duplicate pages</label>
+              <input id="docDedupePages" type="checkbox" />
+            </div>
+            <div class="field">
+              <label for="docMaxPages">Max pages</label>
+              <input id="docMaxPages" type="number" min="1" max="500" step="1" />
+            </div>
+            <div class="small">Detect page borders and export each page.</div>
+          </div>
+          <div class="field">
+            <label for="pdfIncludeBackground">Include backgrounds</label>
+            <input id="pdfIncludeBackground" type="checkbox" />
+          </div>
+          <div class="field">
+            <label for="pdfLossless">Lossless (PNG)</label>
+            <input id="pdfLossless" type="checkbox" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="filenamePattern">Filename pattern</label>
+          <input id="filenamePattern" type="text" placeholder="{title}-{date}" />
+        </div>
+        <div class="small">Placeholders: {title}, {date}</div>
+      </form>
+    </aside>
+  </main>
+
+  <footer class="status-bar">
+    <div id="status"></div>
+    <div class="actions">
+      <button type="button" id="cancel" class="danger">Cancel</button>
+      <button type="button" id="primaryAction" class="primary">Export</button>
+    </div>
+  </footer>
+
+
+  <script type="module" src="editor.js"></script>
+</body>
+
+</html>

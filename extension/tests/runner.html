@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Rendered Capture Automated Tests</title>
+    <style>
+      body {
+        margin: 0;
+        font-family: "Segoe UI", Tahoma, sans-serif;
+        background: #0d0e14;
+        color: #e6e8ef;
+      }
+      header {
+        padding: 16px 20px;
+        border-bottom: 1px solid #1e2233;
+        background: #131525;
+      }
+      header h1 {
+        margin: 0;
+        font-size: 18px;
+      }
+      header p {
+        margin: 6px 0 0;
+        font-size: 13px;
+        color: #9aa3b5;
+      }
+      main {
+        padding: 16px 20px 32px;
+      }
+      button {
+        background: #2a6df4;
+        border: none;
+        color: #fff;
+        padding: 8px 14px;
+        border-radius: 8px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      #log {
+        margin-top: 16px;
+        background: #11131f;
+        border: 1px solid #21263a;
+        border-radius: 12px;
+        padding: 12px;
+        font-family: "Consolas", "Courier New", monospace;
+        font-size: 12px;
+        white-space: pre-wrap;
+        min-height: 140px;
+      }
+      .pass {
+        color: #51d88a;
+      }
+      .fail {
+        color: #ff6b6b;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Rendered Capture Automated Tests</h1>
+      <p>Validates continuous PDF/PNG export using synthetic slices.</p>
+    </header>
+    <main>
+      <button id="runTests">Run Tests</button>
+      <div id="log"></div>
+    </main>
+    <script src="runner.js"></script>
+  </body>
+</html>

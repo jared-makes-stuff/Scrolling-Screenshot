@@ -1,0 +1,99 @@
+<!doctype html>
+<html>
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="ui.css" />
+  <link rel="stylesheet" href="popup.css" />
+  <title>Capture</title>
+</head>
+
+<body>
+  <header>
+    <h1>Capture</h1>
+    <p class="note">
+      Captures rendered content only. Edit and export in the next step.
+      Please respect site permissions and terms.
+    </p>
+  </header>
+  <form id="capture-form">
+    <section>
+      <h2>Mode</h2>
+      <div class="radio-group">
+        <label class="inline">
+          <input type="radio" name="mode" value="full" />
+          Full Page (scroll window)
+        </label>
+        <label class="inline">
+          <input type="radio" name="mode" value="box" />
+          Scrollable Box (element or rectangle)
+        </label>
+      </div>
+    </section>
+
+    <section>
+      <h2>Capture Options</h2>
+      <div class="field">
+        <label for="captureDisableAnimations">Disable animations</label>
+        <input id="captureDisableAnimations" type="checkbox" />
+      </div>
+      <div class="field">
+        <label for="captureHideSticky">Hide sticky/fixed</label>
+        <input id="captureHideSticky" type="checkbox" />
+      </div>
+      <div class="field">
+        <label for="captureIncludeBackground">Include backgrounds</label>
+        <input id="captureIncludeBackground" type="checkbox" />
+      </div>
+      <div class="field">
+        <label for="captureOverlap">Overlap (px)</label>
+        <div class="inline">
+          <input id="captureOverlap" type="range" min="40" max="150" step="5" />
+          <span id="captureOverlapValue" class="range-value">80</span>
+        </div>
+      </div>
+      <div class="field">
+        <label for="captureWaitPreset">Scroll wait</label>
+        <select id="captureWaitPreset">
+          <option value="fast">Fast</option>
+          <option value="normal">Normal</option>
+          <option value="slow">Slow</option>
+        </select>
+      </div>
+    </section>
+
+    <section id="box-options" class="mode-options">
+      <h2>Scrollable Box</h2>
+      <div class="field">
+        <label for="boxSelectionMode">Selection</label>
+        <select id="boxSelectionMode">
+          <option value="auto">Auto-detect container</option>
+          <option value="rect">Drag a rectangle</option>
+          <option value="element">Click an element</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="boxLockScroll">Lock window scroll</label>
+        <input id="boxLockScroll" type="checkbox" />
+      </div>
+      <div class="field">
+        <label for="boxWaitPreset">Render wait</label>
+        <select id="boxWaitPreset">
+          <option value="fast">Fast</option>
+          <option value="normal">Normal</option>
+          <option value="slow">Slow</option>
+        </select>
+      </div>
+    </section>
+
+    <div class="actions">
+      <button type="submit" class="primary">Start Capture</button>
+    </div>
+    <div id="status"></div>
+  </form>
+
+  <script type="module" src="popup.js"></script>
+</body>
+
+</html>
