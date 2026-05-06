@@ -1,65 +1,113 @@
-# Rendered Capture (Chrome Extension)
+# Page Capture
 
-Rendered Capture is a Chrome MV3 extension for screenshot capture and export.
-It captures rendered pixels, opens an editor, and exports to PNG or PDF.
+Page Capture is a Chrome Manifest V3 extension for capturing full pages or
+scrollable areas, then saving PNG, image PDF, or native selectable-text PDF
+output.
 
-## Current Capture Modes
-- Full Page: scrolls the top-level page and stitches slices.
-- Scrollable Box:
-  - Auto-detect container
-  - Drag a rectangle
-  - Click an element
+It supports scroll-stitch image captures, scrollable element captures, a
+minimal editor/export workflow for raster exports, and a native Chrome PDF mode
+for text-selectable page output.
 
-## Editor + Export
-- Crop, draw, shape, erase, and text tools.
-- Zoom and preview quality controls.
-- PNG export:
-  - lossless PNG
-  - compressed JPEG-style output when lossless is off
-- PDF export:
-  - paged
-  - continuous
-  - detected pages (document page boundary detection)
+## Features
 
-## Load Unpacked Extension
+- Capture a full page by scrolling and stitching rendered slices.
+- Capture a scrollable element by auto-detecting a container, dragging a
+  rectangle, or selecting an element.
+- Save a native full-page PDF through Chrome's print pipeline so text can remain
+  selectable where Chrome prints it as text.
+- Edit raster captures with crop, draw, shape, erase, and text tools.
+- Export edited captures as PNG, paged PDF, continuous PDF, or detected document
+  pages.
+- Redact common sensitive fields and custom CSS selectors before capture.
+
+## Install Locally
+
 1. Open `chrome://extensions`.
 2. Enable Developer mode.
 3. Click Load unpacked.
-4. Select `c:\Users\jared\Downloads\Github\Screenshot\extension`.
+4. Select the `extension/` folder.
 
-## Project Structure
-- `extension/manifest.json` - MV3 manifest.
-- `extension/background.js` - capture orchestration and download flow.
-- `extension/content.js` - in-page selection, scrolling, HUD, and capture prep.
-- `extension/offscreen.html` / `extension/offscreen.js` - offscreen canvas and export runtime.
-- `extension/editor.html` / `extension/editor.js` / `extension/editor.css` - editor UI and behavior.
-- `extension/popup.html` / `extension/popup.js` / `extension/popup.css` - popup UI and capture settings.
-- `extension/form-utils.js` - shared form serialization/population logic.
-- `extension/lib/core/*` - image composition, session, detection, PDF/export builders.
-- `extension/lib/ui/*` - editor hit-testing and rendering helpers.
-- `extension/lib/utils/common.js` - shared constants and settings helpers.
-- `extension/lib/jspdf.umd.min.js` - bundled jsPDF.
-- `extension/tests/*` - extension-internal test harness pages/scripts.
+If Chrome reports `Manifest file is missing or unreadable`, the repo root was
+probably selected by mistake. Load `extension/`, not the top-level project
+folder.
+
+## Development
+
+Prerequisites:
+
+- Node.js 22 or a compatible current Node.js version.
+- npm.
+- Google Chrome or Chromium.
+
+Install dependencies:
+
+```powershell
+npm ci
+```
+
+Run checks:
+
+```powershell
+npm run test:syntax
+npm run test:browser
+npm audit --omit=optional
+```
+
+Run the same checks as CI:
+
+```powershell
+npm run test:ci
+```
+
+## Project Layout
+
+| Path | Purpose |
+|---|---|
+| `extension/` | Chrome extension source loaded by Chrome. |
+| `extension/manifest.json` | Manifest V3 metadata, entry points, icons, and permissions. |
+| `extension/background.js` | Service worker and capture orchestration. |
+| `extension/content.js` | Page-side capture, scrolling, selection, and redaction logic. |
+| `extension/offscreen.js` | Offscreen canvas/PDF export runtime. |
+| `extension/editor.*` | Editor UI and interaction logic. |
+| `extension/popup.*` | Popup UI and capture settings. |
+| `extension/lib/` | Shared core and UI helpers plus vendored jsPDF. |
+| `extension/fonts/` | Vendored Poppins font assets. |
+| `extension/tests/` | Extension-internal browser test harness. |
+| `tests/browser/` | Playwright tests that load the unpacked extension. |
+| `docs/` | Technical documentation and release notes/checklists. |
 
 ## Permissions
-Defined in `extension/manifest.json`:
-- `activeTab`
-- `tabs`
-- `scripting`
-- `storage`
-- `downloads`
-- `offscreen`
-- `webNavigation`
-- `debugger`
-- `host_permissions: <all_urls>`
 
-## Limitations
-- Captures rendered output only, not hidden or server-side content.
-- Cross-origin iframes can be less reliable to scroll.
-- DRM/protected surfaces cannot be captured.
-- Very long pages can hit memory or canvas limits.
+The extension intentionally avoids broad host permissions and does not request
+`<all_urls>`.
 
-## Quick Verification
-- Full Page: verify long pages stitch correctly.
-- Scrollable Box: verify `auto`, `rect`, and `element` selections.
-- PDF layouts: verify paged, continuous, and detected-page outputs.
+Current permissions:
+
+- `activeTab`: capture the active page after the user starts capture.
+- `debugger`: required by Chrome for native PDF export through
+  `Page.printToPDF`; this cannot be optional in Manifest V3.
+- `scripting`: inject the content script when capture starts.
+- `storage`: store local extension settings.
+- `downloads`: save generated files.
+- `offscreen`: render and export captures in an offscreen document.
+
+## Documentation
+
+- [Codebase documentation](docs/codebase-documentation.md)
+- [Release checklist](docs/release-checklist.md)
+- [Security policy](SECURITY.md)
+- [Contributing guide](CONTRIBUTING.md)
+- [Third-party notices](extension/THIRD_PARTY.md)
+
+## Publication Notes
+
+- Do not commit packaged extension archives, private keys, certificates, local
+  `.env` files, Playwright reports, or generated test results.
+- Choose and add a project license before accepting outside contributions.
+- Review the manifest description, permissions, icons, and screenshots before
+  creating a GitHub release or Chrome Web Store submission.
+
+## License
+
+No open-source license has been selected yet. Until a license is added, the
+default copyright restrictions apply.

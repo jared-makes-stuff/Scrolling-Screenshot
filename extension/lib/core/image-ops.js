@@ -1,5 +1,3 @@
-import { PT_PER_PX } from '../utils/common.js';
-
 export const MAX_CANVAS_HEIGHT = 12000;
 export const MAX_EXPORT_CANVAS_HEIGHT = 32767;
 
@@ -149,10 +147,6 @@ export function blobToDataUrl(blob) {
         reader.onload = () => resolve(reader.result);
         reader.readAsDataURL(blob);
     });
-}
-
-export function getSessionDpr() {
-    return window.devicePixelRatio || 1;
 }
 
 export function renderRasterCanvas(slices, cropRect, annotations, drawAnnotationsFn) {

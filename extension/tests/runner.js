@@ -79,8 +79,8 @@ function createMasterCanvas(width, height, dpr) {
     ctx.fillStyle = y % 400 === 0 ? '#e8ecf8' : '#dfe5f5';
     ctx.fillRect(0, y, width, 120);
     ctx.fillStyle = '#2b2f3a';
-  ctx.font = 'bold 36px "Segoe UI", Tahoma, sans-serif';
-  ctx.fillText(`MARK ${Math.floor(y / 200) + 1}`, 40, y + 70);
+    ctx.font = '200 36px "Poppins", "Segoe UI", Arial, sans-serif';
+    ctx.fillText(`MARK ${Math.floor(y / 200) + 1}`, 40, y + 70);
   }
   ctx.strokeStyle = '#1e2233';
   ctx.lineWidth = 4;
@@ -124,7 +124,7 @@ function buildSlices({
       Math.round(viewportHeight * dpr)
     );
     ctx.fillStyle = '#0b0d15';
-    ctx.font = `${Math.round(18 * dpr)}px "Segoe UI", Tahoma, sans-serif`;
+    ctx.font = `200 ${Math.round(18 * dpr)}px "Poppins", "Segoe UI", Arial, sans-serif`;
     ctx.fillText(`SLICE ${index + 1}`, Math.round((width - 160) * dpr), Math.round(32 * dpr));
 
     slices.push({
@@ -160,6 +160,96 @@ function expect(condition, message) {
   if (!condition) {
     throw new Error(message);
   }
+}
+
+async function testManifestPermissions() {
+  const manifest = chrome.runtime.getManifest();
+  const permissions = manifest.permissions || [];
+  const optionalPermissions = manifest.optional_permissions || [];
+  const hostPermissions = [
+    ...(manifest.host_permissions || []),
+    ...(manifest.optional_host_permissions || []),
+    ...permissions
+  ];
+
+  expect(permissions.includes('debugger'), 'Native PDF mode requires the required debugger permission.');
+  expect(!optionalPermissions.includes('debugger'), 'Debugger cannot be listed as optional.');
+  expect(!hostPermissions.includes('<all_urls>'), 'Manifest should not request <all_urls>.');
+
+  return { name: 'manifest-permissions' };
+}
+
+async function testSettingsNormalization() {
+  const { DEFAULT_SETTINGS, mergeSettings } = await import('../lib/utils/common.js');
+  const hostile = JSON.parse(`{
+    "__proto__": { "polluted": true },
+    "mode": "admin",
+    "capture": {
+      "overlap": 999,
+      "redactSelectors": ".secret"
+    },
+    "scrollBox": {
+      "deprecatedDebuggerSetting": "yes"
+    },
+    "safety": {
+      "maxExportPixels": 999999999999
+    }
+  }`);
+
+  const settings = mergeSettings(hostile);
+  const textPdfSettings = mergeSettings({ mode: 'fullText' });
+  expect(settings.mode === DEFAULT_SETTINGS.mode, 'Invalid mode was not normalized.');
+  expect(textPdfSettings.mode === 'fullText', 'Full text PDF mode was not preserved.');
+  expect(settings.capture.overlap === 200, `Overlap was not clamped: ${settings.capture.overlap}`);
+  expect(settings.capture.redactSelectors === '.secret', 'Redaction selector was not preserved.');
+  expect(
+    !Object.prototype.hasOwnProperty.call(settings.scrollBox, 'deprecatedDebuggerSetting'),
+    'Unknown scrollBox keys were preserved.'
+  );
+  expect(settings.safety.maxExportPixels === 500000000, 'Export pixel cap was not clamped.');
+  expect(!({}).polluted, 'Prototype pollution guard failed.');
+
+  return { name: 'settings-normalization' };
+}
+
+async function testOffscreenRejectsInvalidSlice() {
+  await sendOffscreen('RESET_SESSION', { mode: 'full' });
+  const response = await runtimeSend({
+    target: 'offscreen',
+    type: 'ADD_SLICE',
+    payload: {
+      dataUrl: 'javascript:alert(1)',
+      meta: {
+        cropRect: { x: 0, y: 0, width: 100, height: 100 },
+        dpr: 1
+      }
+    }
+  });
+
+  expect(response?.error?.includes('Invalid slice image data'), 'Invalid slice payload was accepted.');
+  return { name: 'offscreen-invalid-slice-validation' };
+}
+
+async function testUnknownMessagesReturnErrors() {
+  const backgroundResponse = await runtimeSend({
+    target: 'background',
+    type: 'UNKNOWN_TEST_MESSAGE'
+  });
+  expect(
+    backgroundResponse?.error === 'Unknown background message type.',
+    'Unknown background message did not return an explicit error.'
+  );
+
+  const offscreenResponse = await runtimeSend({
+    target: 'offscreen',
+    type: 'UNKNOWN_TEST_MESSAGE'
+  });
+  expect(
+    offscreenResponse?.error === 'Unknown message type.',
+    'Unknown offscreen message did not return an explicit error.'
+  );
+
+  return { name: 'unknown-message-errors' };
 }
 
 async function testContinuousPdfSinglePage() {
@@ -242,6 +332,51 @@ async function testContinuousPngExport() {
   expect(size.height >= totalHeight - 2, `PNG height mismatch: ${size.height}`);
 
   return { name: 'continuous-png-export', height: size.height, width: size.width };
+}
+
+async function testDetectedPdfManualCrop() {
+  const width = 700;
+  const viewportHeight = 600;
+  const totalHeight = 600;
+  const cropRect = { x: 20, y: 30, width: 360, height: 300 };
+
+  await sendOffscreen('RESET_SESSION', { mode: 'full' });
+  const slices = buildSlices({ width, viewportHeight, totalHeight, overlap: 80 });
+  for (const slice of slices) {
+    await sendOffscreen('ADD_SLICE', slice);
+  }
+  await sendOffscreen('SET_MANUAL_PAGE_RECT', {
+    rect: { x: 0, y: 0, width: 520, height: 480 },
+    dpr: 1
+  });
+
+  const result = await sendOffscreen('BUILD_PDF', {
+    settings: {
+      mode: 'full',
+      pdf: {
+        layout: 'detected',
+        includeBackground: true,
+        lossless: true,
+        debug: true
+      },
+      document: {
+        maxPages: 1,
+        paddingInset: 0
+      }
+    },
+    modeOverride: 'full',
+    edits: { cropRect, annotations: [] }
+  });
+
+  expect(result && result.buffer, 'No detected PDF buffer returned.');
+  const metrics = result.metrics;
+  expect(metrics, 'Missing debug metrics for detected crop PDF.');
+  expect(metrics.pageCount === 1, `Expected one detected page, got ${metrics.pageCount}.`);
+  const page = metrics.pageSizes[0];
+  expect(Math.abs(page.width - cropRect.width * PT_PER_PX) < 8, `Detected crop width mismatch: ${page.width}`);
+  expect(Math.abs(page.height - cropRect.height * PT_PER_PX) < 8, `Detected crop height mismatch: ${page.height}`);
+
+  return { name: 'detected-pdf-manual-crop', pages: metrics.pageCount };
 }
 
 async function testContinuousPdfHighDpr() {
@@ -357,8 +492,13 @@ async function runTests() {
 
   const results = [];
   const tests = [
+    testManifestPermissions,
+    testSettingsNormalization,
+    testOffscreenRejectsInvalidSlice,
+    testUnknownMessagesReturnErrors,
     testContinuousPdfSinglePage,
     testContinuousPngExport,
+    testDetectedPdfManualCrop,
     testContinuousPdfHighDpr,
     testContinuousPdfTallSinglePage
   ];

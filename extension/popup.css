@@ -25,6 +25,19 @@ header .note {
   font-size: 13px;
 }
 
+.popup-links {
+  display: flex;
+  justify-content: flex-start;
+  margin-top: 8px;
+}
+
+.popup-links .button-link {
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
+  min-height: 30px;
+}
+
 form {
   flex: 1 1 auto;
   min-height: 0;
@@ -66,7 +79,7 @@ button {
   padding: 4px 10px;
   height: 30px;
   font-size: 10px;
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
 }
 
 #status {

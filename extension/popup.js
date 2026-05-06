@@ -41,7 +41,7 @@ async function init() {
   form.addEventListener('submit', onSubmit);
 
   chrome.runtime.onMessage.addListener((message) => {
-    if (message.target !== 'popup') {
+    if (!message || typeof message !== 'object' || message.target !== 'popup') {
       return;
     }
     if (message.type === 'CAPTURE_PROGRESS') {
@@ -64,9 +64,10 @@ async function init() {
 
 async function onSubmit(event) {
   event.preventDefault();
+  const formSettings = readCaptureForm(form);
   const stored = await chrome.storage.local.get('settings');
   const settings = mergeSettings(stored.settings);
-  deepMerge(settings, readCaptureForm(form));
+  deepMerge(settings, formSettings);
   await chrome.storage.local.set({ settings });
   setBusy(true);
   setStatus('Starting capture...', false);
@@ -98,7 +99,7 @@ function updateModeSections() {
 
 function setStatus(message, isError) {
   statusEl.textContent = message;
-  statusEl.style.color = isError ? '#c0372b' : '#555555';
+  statusEl.style.color = isError ? 'var(--danger)' : 'var(--muted)';
 }
 
 function setBusy(isBusy) {

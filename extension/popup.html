@@ -6,16 +6,45 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <link rel="stylesheet" href="ui.css" />
   <link rel="stylesheet" href="popup.css" />
-  <title>Capture</title>
+  <title>Page Capture</title>
 </head>
 
 <body>
   <header>
-    <h1>Capture</h1>
+    <h1>Page Capture</h1>
     <p class="note">
-      Captures rendered content only. Edit and export in the next step.
+      Capture full pages, scrollable areas, or native selectable-text PDFs.
       Please respect site permissions and terms.
     </p>
+    <div class="external-links popup-links" aria-label="Project links">
+      <a
+        class="button-link button-link--icon"
+        href="https://github.com/jared-makes-stuff/Scrolling-Screenshot"
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="View GitHub repository"
+        data-tooltip="View GitHub repository"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="currentColor" d="M12 .5a12 12 0 0 0-3.79 23.39c.6.11.82-.26.82-.58v-2.04c-3.34.73-4.04-1.42-4.04-1.42-.55-1.39-1.33-1.76-1.33-1.76-1.09-.75.08-.73.08-.73 1.2.08 1.84 1.24 1.84 1.24 1.07 1.83 2.8 1.3 3.49.99.11-.78.42-1.3.76-1.6-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.24 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.63-5.48 5.93.43.37.81 1.1.81 2.22v3.29c0 .32.22.7.83.58A12 12 0 0 0 12 .5Z" />
+        </svg>
+      </a>
+      <a
+        class="button-link button-link--icon"
+        href="https://jared-makes-stuff.com"
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Check out my website"
+        data-tooltip="Check out my website"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M3 12h18" />
+          <path d="M12 3c2.2 2.45 3.4 5.45 3.4 9S14.2 18.55 12 21" />
+          <path d="M12 3c-2.2 2.45-3.4 5.45-3.4 9S9.8 18.55 12 21" />
+        </svg>
+      </a>
+    </div>
   </header>
   <form id="capture-form">
     <section>
@@ -24,6 +53,10 @@
         <label class="inline">
           <input type="radio" name="mode" value="full" />
           Full Page (scroll window)
+        </label>
+        <label class="inline">
+          <input type="radio" name="mode" value="fullText" />
+          Native PDF (selectable text)
         </label>
         <label class="inline">
           <input type="radio" name="mode" value="box" />
@@ -43,6 +76,14 @@
         <input id="captureHideSticky" type="checkbox" />
       </div>
       <div class="field">
+        <label for="captureRedactSensitive">Redact sensitive fields</label>
+        <input id="captureRedactSensitive" type="checkbox" />
+      </div>
+      <div class="field">
+        <label for="captureRedactSelectors">Redact selectors</label>
+        <input id="captureRedactSelectors" type="text" placeholder=".account-id, [data-private]" />
+      </div>
+      <div class="field">
         <label for="captureIncludeBackground">Include backgrounds</label>
         <input id="captureIncludeBackground" type="checkbox" />
       </div>
@@ -60,6 +101,18 @@
           <option value="normal">Normal</option>
           <option value="slow">Slow</option>
         </select>
+      </div>
+      <div class="field">
+        <label for="safetyMaxSlices">Max slices</label>
+        <input id="safetyMaxSlices" type="number" min="1" max="1000" step="1" />
+      </div>
+      <div class="field">
+        <label for="safetyMaxHeight">Max height</label>
+        <input id="safetyMaxHeight" type="number" min="1000" max="500000" step="1000" />
+      </div>
+      <div class="field">
+        <label for="safetyMaxExportPixels">Max export pixels</label>
+        <input id="safetyMaxExportPixels" type="number" min="1000000" max="500000000" step="1000000" />
       </div>
     </section>
 

@@ -1,4 +1,12 @@
-import { buildFilename, mergeSettings, WAIT_PRESETS, deepMerge, formatDateStamp } from './lib/utils/common.js';
+import {
+  buildFilename,
+  mergeSettings,
+  WAIT_PRESETS,
+  deepMerge,
+  formatDateStamp,
+  normalizeSettings
+} from './lib/utils/common.js';
+import { printPageToPdf } from './lib/core/native-pdf.js';
 
 const OFFSCREEN_DOCUMENT_PATH = 'offscreen.html';
 let captureInProgress = false;
@@ -14,6 +22,9 @@ let captureThrottleMs = CAPTURE_THROTTLE.minMs;
 let lastCaptureAt = 0;
 let pendingCapture = null;
 let editorTabId = null;
+const MAX_EXPORT_ANNOTATIONS = 500;
+const MAX_PATH_POINTS = 10000;
+const MAX_TEXT_LENGTH = 20000;
 
 chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== 'content-keepalive' && port.name !== 'offscreen-keepalive') {
@@ -30,7 +41,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message.target !== 'background') {
+  if (!message || typeof message !== 'object' || message.target !== 'background') {
     return;
   }
   switch (message.type) {
@@ -38,7 +49,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       sendResponse({ ok: true });
       break;
     case 'START_CAPTURE':
-      startCapture(message.options)
+      startCapture(message.options, sender)
         .then((result) => sendResponse(result))
         .catch((error) => {
           sendResponse({ error: error.message || 'Capture failed.' });
@@ -59,16 +70,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         .then((result) => sendResponse(result))
         .catch((error) => sendResponse({ error: error.message }));
       return true;
-    case 'SCROLL_IFRAME':
-      scrollIframeContent(sender.tab?.id, message.iframeSrc, message.scrollAmount, message.skipFocusClick)
-        .then((result) => sendResponse(result))
-        .catch((error) => sendResponse({ error: error.message }));
-      return true;
     case 'CANCEL_CAPTURE':
       captureInProgress = false;
       sendResponse({ ok: true });
       return true;
     default:
+      sendResponse({ error: 'Unknown background message type.' });
       break;
   }
 });
@@ -78,7 +85,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
  * @param {Object} options - Configuration options for the capture.
  * @returns {Promise<Object>} - Result of the capture initiation.
  */
-async function startCapture(options) {
+async function startCapture(options = {}, sender = null) {
   if (captureInProgress || editorInProgress) {
     return { error: 'A capture or editor is already running.' };
   }
@@ -86,18 +93,22 @@ async function startCapture(options) {
   captureThrottleMs = CAPTURE_THROTTLE.minMs;
   lastCaptureAt = 0;
   const settings = mergeSettings(options);
-  if (settings.mode !== 'full' && settings.mode !== 'box') {
+  if (settings.mode !== 'full' && settings.mode !== 'box' && settings.mode !== 'fullText') {
     settings.mode = 'full';
   }
+  const directTextPdf = settings.mode === 'fullText';
+  const captureMode = directTextPdf ? 'full' : settings.mode;
   let tabId;
   let windowId;
   let tabTitle;
+  let captureRestored = false;
 
   try {
-    if (options?.debug?.tabId) {
-      const tab = await chrome.tabs.get(options.debug.tabId);
+    const debugOptions = getTrustedDebugOptions(options, sender);
+    if (debugOptions?.tabId) {
+      const tab = await chrome.tabs.get(debugOptions.tabId);
       tabId = tab.id;
-      windowId = options.debug.windowId ?? tab.windowId;
+      windowId = debugOptions.windowId ?? tab.windowId;
       tabTitle = tab.title;
     } else {
       const tab = await getActiveTab();
@@ -106,23 +117,36 @@ async function startCapture(options) {
       tabTitle = tab.title;
     }
 
-    await ensureOffscreenDocument();
     await ensureContentScript(tabId);
 
+    if (directTextPdf) {
+      await sendToTab(tabId, { type: 'PREPARE_CAPTURE', options: settings });
+      const downloadId = await downloadNativePagePdf(tabId, settings, tabTitle);
+      await sendToTab(tabId, { type: 'RESTORE_CAPTURE' });
+      captureRestored = true;
+      const downloadState = await waitForDownloadCompletion(downloadId);
+      if (downloadState === 'interrupted') {
+        throw new Error('Download was interrupted.');
+      }
+      notifyPopup('CAPTURE_DONE', 'Native full-page PDF saved.');
+      return { ok: true, downloaded: true };
+    }
+
+    await ensureOffscreenDocument();
     await sendToTab(tabId, { type: 'HUD_SHOW', message: 'Preparing capture...' });
     await sendToTab(tabId, { type: 'PREPARE_CAPTURE', options: settings });
 
     const metrics = await sendToTab(tabId, { type: 'GET_METRICS' });
     await sendToOffscreen({
       type: 'RESET_SESSION',
-      payload: { mode: settings.mode }
+      payload: { mode: captureMode }
     });
 
-    let editorMode = settings.mode;
-    if (settings.mode === 'full') {
+    let editorMode = captureMode;
+    if (captureMode === 'full') {
       const result = await captureFullPage(tabId, windowId, settings, metrics);
       editorMode = result.modeOverride;
-    } else if (settings.mode === 'box') {
+    } else if (captureMode === 'box') {
       const result = await captureScrollableBox(tabId, windowId, settings);
       editorMode = result.modeOverride;
     } else {
@@ -131,6 +155,7 @@ async function startCapture(options) {
 
     await sendToTab(tabId, { type: 'HUD_UPDATE', message: 'Preparing editor...' });
     await sendToTab(tabId, { type: 'RESTORE_CAPTURE' });
+    captureRestored = true;
     await sendToTab(tabId, { type: 'HUD_HIDE' });
     await openEditor({
       settings,
@@ -147,8 +172,12 @@ async function startCapture(options) {
       if (!cancelled) {
         await sendToTab(tabId, { type: 'HUD_ERROR', message });
       }
-      await sendToTab(tabId, { type: 'RESTORE_CAPTURE' });
-      await sendToTab(tabId, { type: 'HUD_HIDE' });
+      if (!captureRestored) {
+        await sendToTab(tabId, { type: 'RESTORE_CAPTURE' });
+      }
+      if (!directTextPdf) {
+        await sendToTab(tabId, { type: 'HUD_HIDE' });
+      }
     }
     await closeOffscreenDocument();
     if (cancelled) {
@@ -160,6 +189,26 @@ async function startCapture(options) {
   } finally {
     captureInProgress = false;
   }
+}
+
+function getTrustedDebugOptions(options, sender) {
+  if (!options?.debug?.tabId || !isExtensionPageSender(sender)) {
+    return null;
+  }
+  const tabId = Number(options.debug.tabId);
+  const windowId = Number(options.debug.windowId);
+  if (!Number.isInteger(tabId) || tabId < 0) {
+    return null;
+  }
+  return {
+    tabId,
+    windowId: Number.isInteger(windowId) ? windowId : undefined
+  };
+}
+
+function isExtensionPageSender(sender) {
+  const extensionOrigin = chrome.runtime.getURL('');
+  return typeof sender?.url === 'string' && sender.url.startsWith(extensionOrigin);
 }
 
 function createCancelError() {
@@ -353,16 +402,6 @@ async function captureScrollableSelection(tabId, windowId, settings, selection, 
       message: 'Selected area is not scrollable. Capturing visible region only.'
     });
   }
-  if (selection.isIframe && selection.iframeScrollInfo) {
-    const iframeMsg = selection.iframeScrollInfo.isSameOrigin
-      ? 'Iframe detected - attempting to capture scrollable content.'
-      : 'Cross-origin iframe detected - using keyboard simulation for scrolling.';
-    await sendToTab(tabId, {
-      type: 'HUD_UPDATE',
-      message: iframeMsg
-    });
-  }
-
   const rect = selection.rect;
   const dpr = selection.dpr;
   let scrollHeight = selection.scrollHeight;
@@ -370,181 +409,90 @@ async function captureScrollableSelection(tabId, windowId, settings, selection, 
   const overlap = settings.capture.overlap;
   const waitMs = options.waitMs ?? (WAIT_PRESETS[settings.scrollBox.waitPreset] || 150);
   const lockWindowScroll = options.lockWindowScroll ?? settings.scrollBox.lockWindowScroll;
-
-  // For cross-origin iframes, we need different handling
   const isCrossOriginIframe = selection.isIframe &&
     selection.iframeScrollInfo &&
     !selection.iframeScrollInfo.isSameOrigin;
 
-  // For iframes, we should always try scrolling regardless of isScrollable flag
-  let totalHeight = (selection.isScrollable || selection.isIframe) ? scrollHeight : clientHeight;
+  if (selection.isIframe && selection.iframeScrollInfo) {
+    let iframeMsg = 'Iframe detected - attempting to capture scrollable content.';
+    if (isCrossOriginIframe) {
+      iframeMsg = 'Cross-origin iframe detected - capturing visible iframe area only.';
+    }
+    await sendToTab(tabId, {
+      type: 'HUD_UPDATE',
+      message: iframeMsg
+    });
+  }
+
+  let totalHeight = isCrossOriginIframe
+    ? clientHeight
+    : (selection.isScrollable || selection.isIframe ? scrollHeight : clientHeight);
 
   const step = Math.max(1, clientHeight - overlap);
   let totalSlices = Math.ceil((totalHeight - clientHeight) / step) + 1;
 
-  // For cross-origin iframes, we CAN'T trust the scrollHeight - it's often wrong
-  // So use a high limit and rely on unchanged image detection to stop
-  if (isCrossOriginIframe) {
-    totalSlices = settings.safety?.maxSlices || 200;
-  }
-
+  let previousScrollTop = null;
   enforceSliceLimits(totalSlices, totalHeight, settings.safety);
 
-  let previousScrollTop = null;
-  let previousDataUrl = null;
-  let unchangedCount = 0;
-  const MAX_UNCHANGED = 2; // Stop after 2 consecutive unchanged captures
+  for (let index = 0; index < totalSlices; index += 1) {
+    if (!captureInProgress) throw createCancelError();
 
-  // Simple hash function for faster comparison
-  const hashDataUrl = (url) => {
-    // Just use first 1000 and last 1000 chars as a quick fingerprint
-    if (url.length < 2000) return url;
-    return url.substring(0, 1000) + url.substring(url.length - 1000);
-  };
+    const targetScrollTop = Math.min(index * step, totalHeight - clientHeight);
 
-  // For cross-origin iframes, attach debugger once for the whole session
-  if (isCrossOriginIframe) {
-    try {
-      await chrome.debugger.attach({ tabId }, '1.3');
-    } catch (e) {
-      // Ignore debugger attach errors
+    const scrollResult = await sendToTab(tabId, {
+      type: 'SCROLL_CONTAINER',
+      top: targetScrollTop,
+      waitMs,
+      lockWindowScroll
+    });
+
+    assertDprStable(dpr, scrollResult.dpr);
+    const actualScrollTop =
+      typeof scrollResult.scrollTop === 'number' ? scrollResult.scrollTop : targetScrollTop;
+    if (Number.isFinite(scrollResult.scrollHeight)) {
+      scrollHeight = Math.max(scrollHeight, scrollResult.scrollHeight);
     }
-  }
 
-  try {
-    for (let index = 0; index < totalSlices; index += 1) {
-      if (!captureInProgress) throw createCancelError();
+    totalHeight = isCrossOriginIframe
+      ? clientHeight
+      : (selection.isScrollable || selection.isIframe ? scrollHeight : clientHeight);
+    totalSlices = Math.ceil((totalHeight - clientHeight) / step) + 1;
+    enforceSliceLimits(totalSlices, totalHeight, settings.safety);
 
-      const targetScrollTop = Math.min(index * step, totalHeight - clientHeight);
+    const delta =
+      previousScrollTop === null ? clientHeight : Math.max(0, actualScrollTop - previousScrollTop);
 
-      const scrollResult = await sendToTab(tabId, {
-        type: 'SCROLL_CONTAINER',
-        top: targetScrollTop,
-        waitMs,
-        lockWindowScroll
-      });
-
-      assertDprStable(dpr, scrollResult.dpr);
-      const actualScrollTop =
-        typeof scrollResult.scrollTop === 'number' ? scrollResult.scrollTop : targetScrollTop;
-      if (Number.isFinite(scrollResult.scrollHeight)) {
-        scrollHeight = Math.max(scrollHeight, scrollResult.scrollHeight);
-      }
-
-      // For non-iframe captures, update totalHeight normally
-      if (!isCrossOriginIframe) {
-        totalHeight = selection.isScrollable ? scrollHeight : clientHeight;
-        totalSlices = Math.ceil((totalHeight - clientHeight) / step) + 1;
-        enforceSliceLimits(totalSlices, totalHeight, settings.safety);
-      }
-
-      const delta =
-        previousScrollTop === null ? clientHeight : Math.max(0, actualScrollTop - previousScrollTop);
-
-      // For normal scrolling, stop if no progress
-      if (!isCrossOriginIframe && previousScrollTop !== null && delta < 1) {
-        break;
-      }
-
-      // Calculate overlap based on scroll type
-      // For cross-origin iframes: use fixed 12.5% since PageDown typically scrolls ~87.5% of viewport
-      // For regular elements: use actual delta to calculate precise overlap
-      let actualOverlap = 0;
-      if (previousScrollTop !== null) {
-        if (isCrossOriginIframe) {
-          // Fixed overlap for PageDown scrolling - browser scrolls ~87.5% of viewport
-          actualOverlap = Math.floor(clientHeight * 0.125);
-        } else {
-          // Dynamic overlap based on actual scroll delta
-          actualOverlap = Math.max(0, clientHeight - delta);
-        }
-      }
-      // For cross-origin iframes, always capture full viewport (cropBottom = 0)
-      // For regular elements, calculate based on remaining content
-      const visibleHeight = isCrossOriginIframe ? clientHeight : Math.min(clientHeight, totalHeight - actualScrollTop);
-      const cropBottom = clientHeight - visibleHeight;
-
-      // Build capture message with page info for PDFs
-      let captureMessage = `Capturing slice ${index + 1}`;
-      if (isCrossOriginIframe && scrollResult.iframeScrollResult?.totalPages) {
-        const { currentPage, totalPages } = scrollResult.iframeScrollResult;
-        captureMessage = `Capturing page ${currentPage || index + 1} of ${totalPages}...`;
-      } else if (!isCrossOriginIframe) {
-        captureMessage += ` of ${totalSlices}...`;
-      } else {
-        captureMessage += '...';
-      }
-
-      if (!captureInProgress) throw createCancelError();
-
-      const dataUrl = await captureVisibleClean(
-        tabId,
-        windowId,
-        captureMessage
-      );
-
-      // For cross-origin iframes, detect when content stops changing
-      // Check BEFORE adding to slices to avoid duplicate end frames
-      if (isCrossOriginIframe) {
-        // Check if we've reached the last page of a PDF
-        if (scrollResult.iframeScrollResult?.isLastPage) {
-          await sendToOffscreen({
-            type: 'ADD_SLICE',
-            payload: {
-              dataUrl,
-              meta: {
-                cropRect: rect,
-                cropTop: actualOverlap,
-                cropBottom: clientHeight - visibleHeight,
-                scrollY: actualScrollTop,
-                dpr
-              }
-            }
-          });
-          break;
-        }
-
-        const currentHash = hashDataUrl(dataUrl);
-        const prevHash = previousDataUrl ? hashDataUrl(previousDataUrl) : null;
-
-        if (prevHash && currentHash === prevHash) {
-          unchangedCount++;
-          if (unchangedCount >= MAX_UNCHANGED) {
-            break;
-          }
-          // Skip ALL unchanged frames - don't add duplicates
-          previousScrollTop = actualScrollTop;
-          continue;
-        } else {
-          unchangedCount = 0;
-        }
-        previousDataUrl = dataUrl;
-      } else {
-        previousDataUrl = dataUrl;
-      }
-
-      await sendToOffscreen({
-        type: 'ADD_SLICE',
-        payload: {
-          dataUrl,
-          meta: {
-            cropRect: rect,
-            cropTop: actualOverlap,
-            cropBottom: cropBottom,
-            scrollY: actualScrollTop,
-            dpr
-          }
-        }
-      });
-      previousScrollTop = actualScrollTop;
+    if (previousScrollTop !== null && delta < 1) {
+      break;
     }
-  } finally {
-    // Detach debugger if we attached it
-    if (isCrossOriginIframe) {
-      try {
-        await chrome.debugger.detach({ tabId });
-      } catch (e) { }
-    }
+
+    const actualOverlap =
+      previousScrollTop === null ? 0 : Math.max(0, clientHeight - delta);
+    const visibleHeight = Math.min(clientHeight, totalHeight - actualScrollTop);
+    const cropBottom = clientHeight - visibleHeight;
+
+    if (!captureInProgress) throw createCancelError();
+
+    const dataUrl = await captureVisibleClean(
+      tabId,
+      windowId,
+      `Capturing slice ${index + 1} of ${totalSlices}...`
+    );
+
+    await sendToOffscreen({
+      type: 'ADD_SLICE',
+      payload: {
+        dataUrl,
+        meta: {
+          cropRect: rect,
+          cropTop: actualOverlap,
+          cropBottom,
+          scrollY: actualScrollTop,
+          dpr
+        }
+      }
+    });
+    previousScrollTop = actualScrollTop;
   }
 
   return { modeOverride: options.modeOverride || 'box' };
@@ -566,75 +514,6 @@ async function ensureContentScript(tabId) {
       target: { tabId },
       files: ['content.js']
     });
-  }
-}
-
-/**
- * Scroll inside an iframe by clicking to focus then sending PageDown via Debugger API.
- */
-async function scrollIframeContent(tabId, iframeSrc, scrollAmount, skipFocusClick = false) {
-  if (!tabId) return { ok: false, error: 'Missing tabId' };
-
-  try {
-    // Get iframe coordinates from content script
-    const iframeInfo = await chrome.tabs.sendMessage(tabId, { type: 'GET_IFRAME_COORDS' });
-    if (
-      !iframeInfo ||
-      !Number.isFinite(iframeInfo.x) ||
-      !Number.isFinite(iframeInfo.y) ||
-      !Number.isFinite(iframeInfo.width) ||
-      !Number.isFinite(iframeInfo.height) ||
-      iframeInfo.width <= 0 ||
-      iframeInfo.height <= 0
-    ) {
-      return { ok: false, error: 'Could not get iframe coordinates' };
-    }
-
-    // Only click to focus if not skipping (first time only)
-    if (!skipFocusClick) {
-      // Click near the right edge of the iframe (less likely to have hyperlinks)
-      const x = iframeInfo.x + iframeInfo.width - 30;
-      const y = iframeInfo.y + iframeInfo.height / 2;
-
-      // Click inside iframe to focus it
-      await chrome.debugger.sendCommand({ tabId }, 'Input.dispatchMouseEvent', {
-        type: 'mousePressed',
-        x: x,
-        y: y,
-        button: 'left',
-        clickCount: 1
-      });
-      await chrome.debugger.sendCommand({ tabId }, 'Input.dispatchMouseEvent', {
-        type: 'mouseReleased',
-        x: x,
-        y: y,
-        button: 'left',
-        clickCount: 1
-      });
-
-      await new Promise(r => setTimeout(r, 50));
-    }
-
-    // Send PageDown
-    await chrome.debugger.sendCommand({ tabId }, 'Input.dispatchKeyEvent', {
-      type: 'keyDown',
-      windowsVirtualKeyCode: 34,
-      key: 'PageDown',
-      code: 'PageDown'
-    });
-    await chrome.debugger.sendCommand({ tabId }, 'Input.dispatchKeyEvent', {
-      type: 'keyUp',
-      windowsVirtualKeyCode: 34,
-      key: 'PageDown',
-      code: 'PageDown'
-    });
-
-    // Wait longer for scroll to complete and render
-    await new Promise(r => setTimeout(r, 300));
-
-    return { ok: true, method: 'debugger-pagedown' };
-  } catch (error) {
-    return { ok: false, error: error.message };
   }
 }
 
@@ -692,7 +571,11 @@ function assertDprStable(initial, current) {
 }
 
 async function sendToTab(tabId, message) {
-  return chrome.tabs.sendMessage(tabId, message);
+  const response = await chrome.tabs.sendMessage(tabId, message);
+  if (response?.error) {
+    throw new Error(response.error);
+  }
+  return response;
 }
 
 async function requestSelection(tabId, message) {
@@ -705,10 +588,14 @@ async function requestSelection(tabId, message) {
 
 async function sendToOffscreen(message) {
   await ensureOffscreenDocument();
-  return chrome.runtime.sendMessage({
+  const response = await chrome.runtime.sendMessage({
     target: 'offscreen',
     ...message
   });
+  if (response?.error) {
+    throw new Error(response.error);
+  }
+  return response;
 }
 
 function notifyPopup(type, message) {
@@ -779,19 +666,38 @@ async function handleGetEditorData() {
 }
 
 async function handleExportCapture(payload) {
+  const exportPayload = normalizeExportPayload(payload);
   const pending = await getPendingCapture();
   if (!pending) {
     throw new Error('No capture available.');
   }
   notifyEditor('EDITOR_STATUS', 'Building export...');
-  const settings = mergeSettings(pending.settings);
-  if (payload?.settings) {
-    deepMerge(settings, payload.settings);
+  let settings = mergeSettings(pending.settings);
+  if (exportPayload.settings) {
+    deepMerge(settings, exportPayload.settings);
+    settings = normalizeSettings(settings);
   }
+  const downloadId = await downloadCaptureExport({
+    settings,
+    mode: pending.mode,
+    tabTitle: pending.tabTitle,
+    edits: exportPayload.edits
+  });
+  notifyEditor('EDITOR_STATUS', 'Saving file...');
+  const downloadState = await waitForDownloadCompletion(downloadId);
+  if (downloadState === 'interrupted') {
+    throw new Error('Download was interrupted.');
+  }
+  notifyEditor('EDITOR_DONE', 'Export saved.');
+  notifyPopup('CAPTURE_DONE', 'Export saved.');
+  return { ok: true };
+}
+
+async function downloadCaptureExport({ settings, mode, tabTitle, edits }) {
   const exportOptions = settings.export || {};
   const format = exportOptions.format || 'pdf';
   const filenameBase = buildFilename(settings.filename.pattern, {
-    title: pending.tabTitle,
+    title: tabTitle,
     date: formatDateStamp(new Date())
   });
   const extension =
@@ -805,8 +711,8 @@ async function handleExportCapture(payload) {
     type: 'BUILD_AND_DOWNLOAD_EXPORT',
     payload: {
       settings,
-      modeOverride: pending.mode,
-      edits: payload?.edits || {},
+      modeOverride: mode,
+      edits,
       filename: `${filenameBase}${extension}`
     }
   });
@@ -827,15 +733,141 @@ async function handleExportCapture(payload) {
   if (!downloadId) {
     throw new Error('Failed to start export download.');
   }
+  return downloadId;
+}
 
-  notifyEditor('EDITOR_STATUS', 'Saving file...');
-  const downloadState = await waitForDownloadCompletion(downloadId);
-  if (downloadState === 'interrupted') {
-    throw new Error('Download was interrupted.');
+async function downloadNativePagePdf(tabId, settings, tabTitle) {
+  const pdfData = await printPageToPdf(tabId, settings);
+  const filenameBase = buildFilename(settings.filename.pattern, {
+    title: tabTitle,
+    date: formatDateStamp(new Date())
+  });
+  return chrome.downloads.download({
+    url: `data:application/pdf;base64,${pdfData}`,
+    filename: `${filenameBase}.pdf`,
+    saveAs: false
+  });
+}
+
+function normalizeExportPayload(payload) {
+  if (!payload || typeof payload !== 'object') {
+    return { settings: null, edits: {} };
   }
-  notifyEditor('EDITOR_DONE', 'Export saved.');
-  notifyPopup('CAPTURE_DONE', 'Export saved.');
-  return { ok: true };
+  return {
+    settings: payload.settings && typeof payload.settings === 'object' ? payload.settings : null,
+    edits: normalizeExportEdits(payload.edits)
+  };
+}
+
+function normalizeExportEdits(edits) {
+  if (!edits || typeof edits !== 'object') {
+    return {};
+  }
+  const normalized = {
+    cropRect: normalizePlainRect(edits.cropRect),
+    annotations: []
+  };
+  if (!Array.isArray(edits.annotations)) {
+    return normalized;
+  }
+  normalized.annotations = edits.annotations
+    .slice(0, MAX_EXPORT_ANNOTATIONS)
+    .map(normalizeAnnotation)
+    .filter(Boolean);
+  return normalized;
+}
+
+function normalizePlainRect(rect) {
+  if (!rect || typeof rect !== 'object') {
+    return null;
+  }
+  const x = Number(rect.x);
+  const y = Number(rect.y);
+  const width = Number(rect.width);
+  const height = Number(rect.height);
+  if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) {
+    return null;
+  }
+  return { x, y, width, height };
+}
+
+function normalizeAnnotation(annotation) {
+  if (!annotation || typeof annotation !== 'object') {
+    return null;
+  }
+  if (annotation.type === 'path') {
+    const points = Array.isArray(annotation.points)
+      ? annotation.points.slice(0, MAX_PATH_POINTS).map(normalizePoint).filter(Boolean)
+      : [];
+    if (points.length < 2) {
+      return null;
+    }
+    return {
+      type: 'path',
+      points,
+      color: normalizeColor(annotation.color),
+      strokeWidth: normalizeNumber(annotation.strokeWidth)
+    };
+  }
+  if (
+    annotation.type === 'rect' ||
+    annotation.type === 'ellipse' ||
+    annotation.type === 'triangle' ||
+    annotation.type === 'arrow'
+  ) {
+    const rect = normalizePlainRect(annotation);
+    if (!rect) {
+      return null;
+    }
+    return {
+      type: annotation.type,
+      ...rect,
+      color: normalizeColor(annotation.color),
+      strokeWidth: normalizeNumber(annotation.strokeWidth),
+      fillColor: normalizeColor(annotation.fillColor)
+    };
+  }
+  if (annotation.type === 'text') {
+    return {
+      type: 'text',
+      x: normalizeNumber(annotation.x),
+      y: normalizeNumber(annotation.y),
+      text: String(annotation.text || '').slice(0, MAX_TEXT_LENGTH),
+      color: normalizeColor(annotation.color),
+      fontSize: normalizeNumber(annotation.fontSize),
+      fontFamily: typeof annotation.fontFamily === 'string' ? annotation.fontFamily.slice(0, 200) : '',
+      bold: Boolean(annotation.bold),
+      italic: Boolean(annotation.italic),
+      underline: Boolean(annotation.underline),
+      baseline: annotation.baseline === 'superscript' || annotation.baseline === 'subscript'
+        ? annotation.baseline
+        : 'normal',
+      boxWidth: normalizeNumber(annotation.boxWidth),
+      boxHeight: normalizeNumber(annotation.boxHeight)
+    };
+  }
+  return null;
+}
+
+function normalizePoint(point) {
+  if (!point || typeof point !== 'object') {
+    return null;
+  }
+  const x = Number(point.x);
+  const y = Number(point.y);
+  return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+}
+
+function normalizeNumber(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? number : 0;
+}
+
+function normalizeColor(value) {
+  if (typeof value !== 'string') {
+    return '';
+  }
+  return value.slice(0, 64);
 }
 
 async function handleCancelEditor() {
@@ -872,9 +904,26 @@ async function waitForDownloadCompletion(downloadId) {
   if (!downloadId) {
     return 'complete';
   }
+  const initialState = await getDownloadState(downloadId);
+  if (isTerminalDownloadState(initialState)) {
+    return initialState;
+  }
   return new Promise((resolve) => {
     let resolved = false;
-    const timeout = setTimeout(() => finalize('timeout'), 120000);
+    const poll = setInterval(() => {
+      getDownloadState(downloadId)
+        .then((state) => {
+          if (isTerminalDownloadState(state)) {
+            finalize(state);
+          }
+        })
+        .catch(() => { });
+    }, 250);
+    const timeout = setTimeout(() => {
+      getDownloadState(downloadId)
+        .then((state) => finalize(state || 'timeout'))
+        .catch(() => finalize('timeout'));
+    }, 120000);
     const listener = (delta) => {
       if (delta.id !== downloadId || !delta.state) {
         return;
@@ -888,12 +937,22 @@ async function waitForDownloadCompletion(downloadId) {
       }
       resolved = true;
       clearTimeout(timeout);
+      clearInterval(poll);
       chrome.downloads.onChanged.removeListener(listener);
       resolve(state || 'complete');
     }
 
     chrome.downloads.onChanged.addListener(listener);
   });
+}
+
+async function getDownloadState(downloadId) {
+  const items = await chrome.downloads.search({ id: downloadId });
+  return items?.[0]?.state || null;
+}
+
+function isTerminalDownloadState(state) {
+  return state === 'complete' || state === 'interrupted';
 }
 
 async function waitForCaptureSlot() {

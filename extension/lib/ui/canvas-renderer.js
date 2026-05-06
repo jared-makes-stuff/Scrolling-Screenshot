@@ -1,3 +1,9 @@
+import { rectFromPoints } from './editor-tools.js';
+
+const DEFAULT_ANNOTATION_COLOR = '#000000';
+const CONTROL_COLOR = '#ffffff';
+const CONTROL_STROKE = '#000000';
+
 export class CanvasRenderer {
   constructor(canvas, bgImage = null) {
     this.canvas = canvas;
@@ -107,7 +113,7 @@ function drawPath(ctx, annotation, scale) {
     return;
   }
 
-  ctx.strokeStyle = annotation.color || '#48c0ff';
+  ctx.strokeStyle = annotation.color || DEFAULT_ANNOTATION_COLOR;
   ctx.lineWidth = (annotation.strokeWidth || 2) * scale;
 
   if (points.length === 1) {
@@ -115,7 +121,7 @@ function drawPath(ctx, annotation, scale) {
     const py = points[0].y * scale;
     ctx.beginPath();
     ctx.arc(px, py, ctx.lineWidth / 2, 0, Math.PI * 2);
-    ctx.fillStyle = annotation.color || '#48c0ff';
+    ctx.fillStyle = annotation.color || DEFAULT_ANNOTATION_COLOR;
     ctx.fill();
     return;
   }
@@ -134,7 +140,7 @@ function drawText(ctx, annotation, scale) {
   const startY = annotation.y * scale + layout.style.offsetY;
 
   ctx.save();
-  ctx.fillStyle = annotation.color || '#48c0ff';
+  ctx.fillStyle = annotation.color || DEFAULT_ANNOTATION_COLOR;
   ctx.font = layout.style.font;
 
   layout.lines.forEach((line, index) => {
@@ -144,7 +150,7 @@ function drawText(ctx, annotation, scale) {
     if (layout.style.underline && line) {
       const width = ctx.measureText(line).width;
       const underlineY = y + layout.style.fontSize + Math.max(1, layout.style.fontSize * 0.08);
-      ctx.strokeStyle = annotation.color || '#48c0ff';
+      ctx.strokeStyle = annotation.color || DEFAULT_ANNOTATION_COLOR;
       ctx.lineWidth = Math.max(1, layout.style.fontSize * 0.06);
       ctx.beginPath();
       ctx.moveTo(x, underlineY);
@@ -165,7 +171,7 @@ function drawShape(ctx, annotation, scale) {
   const fillColor = annotation.fillColor;
 
   ctx.save();
-  ctx.strokeStyle = annotation.color || '#48c0ff';
+  ctx.strokeStyle = annotation.color || DEFAULT_ANNOTATION_COLOR;
   ctx.lineWidth = strokeWidth;
   if (fillColor) {
     ctx.fillStyle = fillColor;
@@ -231,7 +237,7 @@ function drawActiveAction(ctx, activeAction, scale) {
     }
 
     ctx.save();
-    ctx.strokeStyle = activeAction.color || '#48c0ff';
+    ctx.strokeStyle = activeAction.color || DEFAULT_ANNOTATION_COLOR;
     ctx.lineWidth = (activeAction.strokeWidth || 2) * scale;
     ctx.beginPath();
     ctx.moveTo(points[0].x, points[0].y);
@@ -285,7 +291,7 @@ function drawCropOverlay(ctx, cropRect, canvasWidth, canvasHeight) {
   );
   ctx.fillRect(0, cropRect.y + cropRect.height, canvasWidth, canvasHeight - (cropRect.y + cropRect.height));
 
-  ctx.strokeStyle = '#48c0ff';
+  ctx.strokeStyle = CONTROL_COLOR;
   ctx.lineWidth = 2;
   ctx.strokeRect(cropRect.x, cropRect.y, cropRect.width, cropRect.height);
 
@@ -308,7 +314,7 @@ function drawSelectionOverlay(ctx, annotations, selectionIndex, scale) {
   }
 
   ctx.save();
-  ctx.strokeStyle = '#48c0ff';
+  ctx.strokeStyle = CONTROL_COLOR;
   ctx.lineWidth = 1;
   ctx.setLineDash([6, 4]);
   ctx.strokeRect(bounds.x, bounds.y, bounds.width, bounds.height);
@@ -373,9 +379,9 @@ function getAnnotationBounds(ctx, annotation, scale) {
 }
 
 function drawHandle(ctx, x, y, size) {
-  ctx.fillStyle = '#48c0ff';
+  ctx.fillStyle = CONTROL_COLOR;
   ctx.fillRect(x - size / 2, y - size / 2, size, size);
-  ctx.strokeStyle = '#ffffff';
+  ctx.strokeStyle = CONTROL_STROKE;
   ctx.lineWidth = 1.5;
   ctx.strokeRect(x - size / 2, y - size / 2, size, size);
 }
@@ -384,17 +390,10 @@ function isShapeAnnotation(type) {
   return type === 'rect' || type === 'ellipse' || type === 'triangle' || type === 'arrow';
 }
 
-function rectFromPoints(start, end, maxX, maxY) {
-  const x1 = Math.max(0, Math.min(start.x, end.x));
-  const y1 = Math.max(0, Math.min(start.y, end.y));
-  const x2 = Math.min(maxX, Math.max(start.x, end.x));
-  const y2 = Math.min(maxY, Math.max(start.y, end.y));
-  return { x: x1, y: y1, width: x2 - x1, height: y2 - y1 };
-}
-
 function getTextLayout(ctx, annotation, scale) {
   const fontSize = Math.max(1, (annotation.fontSize || 16) * scale);
-  const font = `${annotation.italic ? 'italic ' : ''}${annotation.bold ? 'bold ' : ''}${fontSize}px ${annotation.fontFamily || 'sans-serif'}`;
+  const fontWeight = annotation.bold ? 'bold ' : '200 ';
+  const font = `${annotation.italic ? 'italic ' : ''}${fontWeight}${fontSize}px ${annotation.fontFamily || 'sans-serif'}`;
   const lineHeight = fontSize * 1.2;
 
   ctx.save();

@@ -21,7 +21,7 @@ setInterval(() => {
 }, 20000);
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message.target !== 'offscreen') {
+  if (!message || typeof message !== 'object' || message.target !== 'offscreen') {
     return;
   }
 
@@ -34,7 +34,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   switch (message.type) {
     case 'RESET_SESSION':
-      sessionManager.reset(message.payload?.mode);
+      sessionManager.reset(normalizeMode(message.payload?.mode));
       sendResponse({ ok: true });
       break;
 
@@ -51,7 +51,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       );
 
     case 'SET_MANUAL_PAGE_RECT':
-      sessionManager.manualRect = message.payload;
+      sessionManager.manualRect = normalizeManualPageRect(message.payload);
       sendResponse({ ok: true });
       break;
 
@@ -100,29 +100,93 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 async function performAddSlice(payload) {
-  const bitmap = await dataUrlToBitmap(payload.dataUrl);
+  const slicePayload = normalizeSlicePayload(payload);
+  const bitmap = await dataUrlToBitmap(slicePayload.dataUrl);
   sessionManager.addSlice({
     bitmap,
     width: bitmap.width,
     height: bitmap.height,
-    meta: payload.meta
+    meta: slicePayload.meta
   });
+}
+
+function normalizeMode(value) {
+  return value === 'full' || value === 'box' || value === 'fullText' ? value : null;
+}
+
+function normalizeSlicePayload(payload) {
+  if (!payload || typeof payload !== 'object') {
+    throw new Error('Invalid slice payload.');
+  }
+  if (typeof payload.dataUrl !== 'string' || !payload.dataUrl.startsWith('data:image/')) {
+    throw new Error('Invalid slice image data.');
+  }
+  const cropRect = normalizeRectObject(payload.meta?.cropRect);
+  if (!cropRect) {
+    throw new Error('Invalid slice crop metadata.');
+  }
+  return {
+    dataUrl: payload.dataUrl,
+    meta: {
+      cropRect,
+      cropTop: normalizeNumber(payload.meta?.cropTop, 0, cropRect.height, 0),
+      cropBottom: normalizeNumber(payload.meta?.cropBottom, 0, cropRect.height, 0),
+      scrollY: normalizeNumber(payload.meta?.scrollY, 0, Number.MAX_SAFE_INTEGER, 0),
+      dpr: normalizeNumber(payload.meta?.dpr, 0.25, 8, 1)
+    }
+  };
 }
 
 function normalizeCropRect(payload) {
   if (!payload || !payload.rect) {
     return null;
   }
-  const rect = payload.rect;
+  const rect = normalizeRectObject(payload.rect);
+  if (!rect) {
+    return null;
+  }
   return {
-    rect: {
-      x: Math.max(0, Math.round(rect.x)),
-      y: Math.max(0, Math.round(rect.y)),
-      width: Math.max(1, Math.round(rect.width)),
-      height: Math.max(1, Math.round(rect.height))
-    },
-    mode: payload.mode || 'full'
+    rect,
+    mode: normalizeMode(payload.mode) || 'full'
   };
+}
+
+function normalizeManualPageRect(payload) {
+  const rect = normalizeRectObject(payload?.rect);
+  if (!rect) {
+    return null;
+  }
+  return {
+    rect,
+    dpr: normalizeNumber(payload?.dpr, 0.25, 8, 1)
+  };
+}
+
+function normalizeRectObject(rect) {
+  if (!rect || typeof rect !== 'object') {
+    return null;
+  }
+  const x = normalizeNumber(rect.x, 0, Number.MAX_SAFE_INTEGER, 0);
+  const y = normalizeNumber(rect.y, 0, Number.MAX_SAFE_INTEGER, 0);
+  const width = normalizeNumber(rect.width, 1, Number.MAX_SAFE_INTEGER, 0);
+  const height = normalizeNumber(rect.height, 1, Number.MAX_SAFE_INTEGER, 0);
+  if (width < 1 || height < 1) {
+    return null;
+  }
+  return {
+    x: Math.round(x),
+    y: Math.round(y),
+    width: Math.round(width),
+    height: Math.round(height)
+  };
+}
+
+function normalizeNumber(value, min, max, fallback) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) {
+    return fallback;
+  }
+  return Math.min(max, Math.max(min, number));
 }
 
 async function performBuildPreview(payload, session) {
@@ -147,7 +211,7 @@ async function performBuildAndDownloadPdf(payload) {
     throw new Error('Failed to build PDF.');
   }
   const blob = new Blob([result.buffer], { type: 'application/pdf' });
-  const filename = payload.filename || `capture-${formatDateStamp(new Date())}.pdf`;
+  const filename = payload?.filename || `capture-${formatDateStamp(new Date())}.pdf`;
   const url = URL.createObjectURL(blob);
   setTimeout(() => URL.revokeObjectURL(url), 60000); // Cleanup after 1 min
   return { url, filename };

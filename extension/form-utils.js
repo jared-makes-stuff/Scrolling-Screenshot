@@ -10,94 +10,18 @@ export function resolvePdfLayoutValue(settings) {
   return 'paged';
 }
 
-export function populateForm(form, settings) {
-  setRadioValue(form, 'mode', settings.mode);
-  setValue(form, 'pdfLayout', resolvePdfLayoutValue(settings));
-  setValue(form, 'pdfPageSize', settings.pdf.pageSize);
-  setValue(form, 'pdfOrientation', settings.pdf.orientation);
-  setValue(form, 'pdfMargins', settings.pdf.margins);
-  setValue(form, 'pdfScaleMode', settings.pdf.scaleMode);
-  setNumber(form, 'pdfScaleCustom', settings.pdf.scale);
-  setChecked(form, 'pdfIncludeBackground', settings.pdf.includeBackground);
-  setChecked(form, 'pdfLossless', settings.pdf.lossless);
-  setValue(form, 'exportFormat', settings.export.format);
-  setChecked(form, 'exportPngLossless', settings.export.pngLossless);
-  setNumber(form, 'exportPngQuality', settings.export.pngQuality);
-  setValue(form, 'filenamePattern', settings.filename.pattern);
-
-  setChecked(form, 'captureDisableAnimations', settings.capture.disableAnimations);
-  setChecked(form, 'captureHideSticky', settings.capture.hideSticky);
-  setChecked(form, 'captureIncludeBackground', settings.pdf.includeBackground);
-  setNumber(form, 'captureOverlap', settings.capture.overlap);
-  setValue(form, 'captureWaitPreset', settings.capture.waitPreset);
-
-  setValue(form, 'boxSelectionMode', settings.scrollBox.selectionMode);
-  setChecked(form, 'boxLockScroll', settings.scrollBox.lockWindowScroll);
-  setValue(form, 'boxWaitPreset', settings.scrollBox.waitPreset);
-
-  setValue(form, 'docDetectionProfile', settings.document.detectionProfile);
-  setNumber(form, 'docPaddingInset', settings.document.paddingInset);
-  setChecked(form, 'docDedupePages', settings.document.dedupePages);
-  setNumber(form, 'docMaxPages', settings.document.maxPages);
-  setValue(form, 'docFallback', settings.document.fallback);
-  setValue(form, 'docWaitPreset', settings.document.waitPreset);
-
-  syncRangeValue(form, 'captureOverlap', 'captureOverlapValue');
-  syncRangeValue(form, 'exportPngQuality', 'exportPngQualityValue');
-}
-
-export function readForm(form) {
-  const layout = getValue(form, 'pdfLayout') || 'paged';
-  return {
-    mode: getRadioValue(form, 'mode'),
-    pdf: {
-      pageSize: getValue(form, 'pdfPageSize'),
-      orientation: getValue(form, 'pdfOrientation'),
-      margins: getValue(form, 'pdfMargins'),
-      scaleMode: getValue(form, 'pdfScaleMode'),
-      scale: clampNumber(getNumber(form, 'pdfScaleCustom'), 0.1, 3, 1),
-      layout,
-      paginate: layout === 'paged',
-      includeBackground: getChecked(form, 'pdfIncludeBackground'),
-      lossless: getChecked(form, 'pdfLossless')
-    },
-    capture: {
-      disableAnimations: getChecked(form, 'captureDisableAnimations'),
-      hideSticky: getChecked(form, 'captureHideSticky'),
-      overlap: clampNumber(getNumber(form, 'captureOverlap'), 20, 200, 80),
-      waitPreset: getValue(form, 'captureWaitPreset')
-    },
-    scrollBox: {
-      selectionMode: getValue(form, 'boxSelectionMode'),
-      lockWindowScroll: getChecked(form, 'boxLockScroll'),
-      waitPreset: getValue(form, 'boxWaitPreset')
-    },
-    document: {
-      detectionProfile: getValue(form, 'docDetectionProfile'),
-      paddingInset: clampNumber(getNumber(form, 'docPaddingInset'), 0, 24, 8),
-      dedupePages: getChecked(form, 'docDedupePages'),
-      maxPages: clampNumber(getNumber(form, 'docMaxPages'), 1, 500, 200),
-      fallback: getValue(form, 'docFallback'),
-      waitPreset: getValue(form, 'docWaitPreset')
-    },
-    export: {
-      format: getValue(form, 'exportFormat') || 'pdf',
-      pngLossless: getChecked(form, 'exportPngLossless'),
-      pngQuality: clampNumber(getNumber(form, 'exportPngQuality'), 0.4, 1, 0.92)
-    },
-    filename: {
-      pattern: getValue(form, 'filenamePattern')
-    }
-  };
-}
-
 export function populateCaptureForm(form, settings) {
   setRadioValue(form, 'mode', settings.mode);
   setChecked(form, 'captureDisableAnimations', settings.capture.disableAnimations);
   setChecked(form, 'captureHideSticky', settings.capture.hideSticky);
+  setChecked(form, 'captureRedactSensitive', settings.capture.redactSensitive);
+  setValue(form, 'captureRedactSelectors', settings.capture.redactSelectors);
   setChecked(form, 'captureIncludeBackground', settings.pdf.includeBackground);
   setNumber(form, 'captureOverlap', settings.capture.overlap);
   setValue(form, 'captureWaitPreset', settings.capture.waitPreset);
+  setNumber(form, 'safetyMaxSlices', settings.safety.maxSlices);
+  setNumber(form, 'safetyMaxHeight', settings.safety.maxHeight);
+  setNumber(form, 'safetyMaxExportPixels', settings.safety.maxExportPixels);
 
   setValue(form, 'boxSelectionMode', settings.scrollBox.selectionMode);
   setChecked(form, 'boxLockScroll', settings.scrollBox.lockWindowScroll);
@@ -115,6 +39,8 @@ export function readCaptureForm(form) {
     capture: {
       disableAnimations: getChecked(form, 'captureDisableAnimations'),
       hideSticky: getChecked(form, 'captureHideSticky'),
+      redactSensitive: getChecked(form, 'captureRedactSensitive'),
+      redactSelectors: getValue(form, 'captureRedactSelectors'),
       overlap: clampNumber(getNumber(form, 'captureOverlap'), 20, 200, 80),
       waitPreset: getValue(form, 'captureWaitPreset')
     },
@@ -122,6 +48,16 @@ export function readCaptureForm(form) {
       selectionMode: getValue(form, 'boxSelectionMode'),
       lockWindowScroll: getChecked(form, 'boxLockScroll'),
       waitPreset: getValue(form, 'boxWaitPreset')
+    },
+    safety: {
+      maxSlices: clampNumber(getNumber(form, 'safetyMaxSlices'), 1, 1000, 400),
+      maxHeight: clampNumber(getNumber(form, 'safetyMaxHeight'), 1000, 500000, 300000),
+      maxExportPixels: clampNumber(
+        getNumber(form, 'safetyMaxExportPixels'),
+        1000000,
+        500000000,
+        120000000
+      )
     }
   };
 }

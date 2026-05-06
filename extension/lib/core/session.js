@@ -1,4 +1,6 @@
 
+import { computeSourceRect } from './image-ops.js';
+
 /**
  * Manages the capture session state.
  */
@@ -69,14 +71,15 @@ export class SessionManager {
         if (!this.session.slices.length) {
             return { sliceCount: 0 };
         }
-        // We assume getSessionDpr() or similar logic will be used by consumers
-        // but for basic metrics we can compute here if we import helpers,
-        // or just return raw data.
-        // For simplicity, let's replicate logic or move computeSourceRect to helpers.
-        // Let's assume consumer handles complex measurement or we move this logic.
-        // Ideally this class is simple state holder.
+        const rects = this.session.slices.map((slice) => computeSourceRect(slice.meta));
+        const baseWidth = rects[0]?.sw || 0;
+        const baseHeight = rects.reduce((sum, rect) => sum + rect.sh, 0);
         return {
-            sliceCount: this.session.slices.length
+            sliceCount: this.session.slices.length,
+            mode: this.session.mode,
+            baseWidth,
+            baseHeight,
+            dpr: rects[0]?.dpr || 1
         };
     }
 }

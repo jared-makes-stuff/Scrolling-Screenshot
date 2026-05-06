@@ -83,6 +83,12 @@ async function runE2ECapture(options) {
   if (captureResponse?.error) {
     throw new Error(captureResponse.error);
   }
+  if (startOptions.mode === 'fullText') {
+    return {
+      captureResponse,
+      nativePdf: true
+    };
+  }
 
   const sessionMetrics = await safeSend('GET_SESSION_METRICS', {
     target: 'offscreen',

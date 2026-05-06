@@ -29,6 +29,7 @@ const previewScaleInput = document.getElementById('previewScale');
 const zoomInButton = document.getElementById('zoomIn');
 const zoomOutButton = document.getElementById('zoomOut');
 const zoomValueEl = document.getElementById('zoomValue');
+const statusEl = document.getElementById('status');
 
 let currentTool = 'select';
 let annotations = [];
@@ -566,7 +567,7 @@ function showTextInputAt(basePoint, value, options = {}) {
   textInput.style.color = getColor();
   textInput.style.fontSize = `${getFontSize() * renderer.previewScale}px`;
   textInput.style.fontFamily = fontFamilyInput.value;
-  textInput.style.fontWeight = textBoldInput?.checked ? 'bold' : 'normal';
+  textInput.style.fontWeight = textBoldInput?.checked ? 'bold' : '200';
   textInput.style.fontStyle = textItalicInput?.checked ? 'italic' : 'normal';
   textInput.style.textDecoration = textUnderlineInput?.checked ? 'underline' : 'none';
 
@@ -694,6 +695,7 @@ async function onExport() {
   const exportButton = document.getElementById('primaryAction');
   const originalText = exportButton.textContent;
   exportButton.textContent = 'Exporting...';
+  setEditorStatus('Building export...');
 
   try {
     const settings = readExportForm(exportForm);
@@ -722,10 +724,18 @@ async function onExport() {
     }
     window.close();
   } catch (error) {
-    alert(`Export failed: ${error.message}`);
+    setEditorStatus(`Export failed: ${error.message}`, true);
     exportBusy = false;
     exportButton.textContent = originalText;
   }
+}
+
+function setEditorStatus(message, isError = false) {
+  if (!statusEl) {
+    return;
+  }
+  statusEl.textContent = message || '';
+  statusEl.style.color = isError ? 'var(--danger)' : 'var(--muted)';
 }
 
 function applyCrop() {
@@ -859,15 +869,15 @@ function populatePropertiesFromSelection(annotation) {
     return;
   }
 
-  strokeColorInput.value = annotation.color || '#48c0ff';
+  strokeColorInput.value = annotation.color || '#000000';
   strokeWidthInput.value = annotation.strokeWidth || 2;
-  fillColorInput.value = annotation.fillColor || '#000000';
+  fillColorInput.value = annotation.fillColor || '#ffffff';
   fillEnabledInput.checked = Boolean(annotation.fillColor);
   syncRangeValue(document, 'strokeWidth', 'strokeWidthValue');
 
   if (annotation.type === 'text') {
     fontSizeInput.value = annotation.fontSize || 16;
-    fontFamilyInput.value = annotation.fontFamily || 'Arial';
+    fontFamilyInput.value = annotation.fontFamily || '"Poppins", "Segoe UI", Arial, sans-serif';
     textBoldInput && (textBoldInput.checked = Boolean(annotation.bold));
     textItalicInput && (textItalicInput.checked = Boolean(annotation.italic));
     textUnderlineInput && (textUnderlineInput.checked = Boolean(annotation.underline));
@@ -883,7 +893,7 @@ function updateSelectedStyle() {
     textInput.style.color = getColor();
     textInput.style.fontSize = `${getFontSize() * renderer.previewScale}px`;
     textInput.style.fontFamily = fontFamilyInput.value;
-    textInput.style.fontWeight = textBoldInput?.checked ? 'bold' : 'normal';
+    textInput.style.fontWeight = textBoldInput?.checked ? 'bold' : '200';
     textInput.style.fontStyle = textItalicInput?.checked ? 'italic' : 'normal';
     textInput.style.textDecoration = textUnderlineInput?.checked ? 'underline' : 'none';
   }

@@ -1,0 +1,30 @@
+{
+  "name": "page-capture",
+  "version": "0.1.0",
+  "description": "Chrome MV3 extension for saving full-page or scrollable-area captures as PNG, image PDF, or native selectable-text PDF.",
+  "private": true,
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jared-makes-stuff/Scrolling-Screenshot.git"
+  },
+  "bugs": {
+    "url": "https://github.com/jared-makes-stuff/Scrolling-Screenshot/issues"
+  },
+  "homepage": "https://github.com/jared-makes-stuff/Scrolling-Screenshot#readme",
+  "keywords": [
+    "chrome-extension",
+    "screenshot",
+    "pdf",
+    "page-capture"
+  ],
+  "scripts": {
+    "test": "npm run test:syntax",
+    "test:syntax": "node scripts/check-syntax.mjs",
+    "test:browser": "playwright test",
+    "test:ci": "npm run test:syntax && npm audit --omit=optional && npm run test:browser"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.59.1"
+  }
+}

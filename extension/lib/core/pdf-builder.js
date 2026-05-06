@@ -5,6 +5,8 @@ import {
     renderRegionFromSlices,
     createCanvasContext,
     canvasToBlob,
+    cropBitmapToCanvas,
+    cropCanvasToRect,
     clampCropRect,
     computeSourceRect,
     insetRect
@@ -20,13 +22,14 @@ const MAX_PDF_IMAGE_PX_HEIGHT = 2048;
 const MAX_PDF_IMAGE_PX_WIDTH = 3000;
 const MAX_PDF_IMAGE_PIXELS = 6000000;
 const MAX_PDF_DIMENSION_PT = 14400;
-const DEFAULT_FONT_FAMILY = '"Trebuchet MS", "Segoe UI", Tahoma, sans-serif';
+const DEFAULT_FONT_FAMILY = '"Poppins", "Segoe UI", Tahoma, sans-serif';
+const DEFAULT_ANNOTATION_COLOR = '#000000';
 
 export async function buildPdf(slices, payload, sessionGlobal) {
-    const settings = payload.settings || {};
+    const settings = payload?.settings || {};
     const pdfOptions = settings.pdf || {};
     const layout = resolvePdfLayout(pdfOptions);
-    const edits = payload.edits || {};
+    const edits = payload?.edits || {};
     const annotations = normalizeAnnotations(edits.annotations);
     let cropRect = normalizeRect(edits.cropRect);
     if (!cropRect && sessionGlobal.cropRect && sessionGlobal.cropRect.rect) {
@@ -78,6 +81,7 @@ export async function buildExportBlob(slices, payload, sessionGlobal) {
     const annotations = normalizeAnnotations(edits.annotations);
 
     if ((exportOptions.format || 'pdf') === 'png') {
+        enforceExportPixelLimit(slices, cropRect, settings.safety);
         const canvas = renderRasterCanvas(slices, cropRect, annotations, drawAnnotations);
         if (!canvas) {
             throw new Error('No captured content.');
@@ -100,6 +104,30 @@ export async function buildExportBlob(slices, payload, sessionGlobal) {
     }
     const pdfBlob = new Blob([pdfResult.buffer], { type: 'application/pdf' });
     return { blob: pdfBlob, mime: 'application/pdf' };
+}
+
+function enforceExportPixelLimit(slices, cropRect, safetyOptions = {}) {
+    const dimensions = getRasterExportDimensions(slices, cropRect);
+    if (!dimensions) {
+        return;
+    }
+    const maxPixels = safetyOptions.maxExportPixels || 120000000;
+    const pixels = dimensions.width * dimensions.height;
+    if (pixels > maxPixels) {
+        throw new Error(
+            `Export is too large (${Math.round(pixels / 1000000)} MP). Crop the capture or increase Max export pixels.`
+        );
+    }
+}
+
+function getRasterExportDimensions(slices, cropRect) {
+    if (!slices.length) {
+        return null;
+    }
+    const rects = slices.map((slice) => computeSourceRect(slice.meta));
+    const baseWidth = rects[0].sw;
+    const baseHeight = rects.reduce((sum, rect) => sum + rect.sh, 0);
+    return clampCropRect(cropRect, baseWidth, baseHeight);
 }
 
 function resolvePdfLayout(pdfOptions) {
@@ -150,7 +178,7 @@ function normalizeAnnotations(list) {
             normalized.push({
                 type: 'path',
                 points,
-                color: item.color || '#48c0ff',
+                color: item.color || DEFAULT_ANNOTATION_COLOR,
                 strokeWidth: clampValue(item.strokeWidth ?? 2, 0.5, 200)
             });
             continue;
@@ -168,7 +196,7 @@ function normalizeAnnotations(list) {
                 y: Math.round(item.y || 0),
                 width: Math.max(1, Math.round(item.width || 1)),
                 height: Math.max(1, Math.round(item.height || 1)),
-                color: item.color || '#48c0ff',
+                color: item.color || DEFAULT_ANNOTATION_COLOR,
                 strokeWidth: clampValue(item.strokeWidth ?? 2, 0.5, 200),
                 fillColor
             });
@@ -182,7 +210,7 @@ function normalizeAnnotations(list) {
                 x: Math.round(item.x || 0),
                 y: Math.round(item.y || 0),
                 text: String(item.text || ''),
-                color: item.color || '#48c0ff',
+                color: item.color || DEFAULT_ANNOTATION_COLOR,
                 fontSize: clampValue(item.fontSize ?? 16, 6, 200),
                 fontFamily: item.fontFamily ? String(item.fontFamily) : DEFAULT_FONT_FAMILY,
                 bold: Boolean(item.bold),
@@ -251,7 +279,7 @@ function drawShapeAnnotation(ctx, annotation) {
     const fillColor = annotation.fillColor;
 
     ctx.save();
-    ctx.strokeStyle = annotation.color || '#48c0ff';
+    ctx.strokeStyle = annotation.color || DEFAULT_ANNOTATION_COLOR;
     ctx.lineWidth = strokeWidth;
     if (fillColor) {
         ctx.fillStyle = fillColor;
@@ -373,7 +401,8 @@ function getTextStyle(annotation) {
             : baseline === 'subscript'
                 ? baseFontSize * 0.2
                 : 0;
-    const font = `${annotation.italic ? 'italic ' : ''}${annotation.bold ? 'bold ' : ''}${fontSize}px ${fontFamily}`;
+    const fontWeight = annotation.bold ? 'bold ' : '200 ';
+    const font = `${annotation.italic ? 'italic ' : ''}${fontWeight}${fontSize}px ${fontFamily}`;
     return {
         font,
         fontSize,
@@ -531,7 +560,10 @@ async function buildPdfFromDetectedPages(pages, pdfOptions) {
     }
 
     if (!doc) throw new Error('No pages.');
-    return { buffer: doc.output('arraybuffer') };
+    return {
+        buffer: doc.output('arraybuffer'),
+        metrics: pdfOptions.debug ? buildPdfMetrics(doc, 1, 'detected') : null
+    };
 }
 
 function buildRasterChunks(slices, cropRect, annotations) {
@@ -694,14 +726,23 @@ async function buildPdfFromChunks(chunks, pdfOptions) {
             totalHeightPt += getChunkHeightPt(chunk);
         }
 
-        const scaledHeightPt = totalHeightPt * scale;
+        const maxContentHeightPt = Math.max(1, MAX_PDF_DIMENSION_PT - margin * 2);
+        if (totalHeightPt > maxContentHeightPt) {
+            scale = Math.min(scale, maxContentHeightPt / totalHeightPt);
+        }
+
+        let scaledHeightPt = totalHeightPt * scale;
         pageWidth = maxWidthPt * scale + margin * 2;
-        const clampedPageWidth = Math.min(pageWidth, MAX_PDF_DIMENSION_PT);
-        const clampedPageHeight = Math.min(Math.max(1, scaledHeightPt + margin * 2), MAX_PDF_DIMENSION_PT);
+        let clampedPageWidth = Math.min(pageWidth, MAX_PDF_DIMENSION_PT);
+        let clampedPageHeight = Math.min(Math.max(1, scaledHeightPt + margin * 2), MAX_PDF_DIMENSION_PT);
 
         if (clampedPageWidth < pageWidth) {
             const widthScale = (clampedPageWidth - margin * 2) / maxWidthPt;
             scale = Math.min(scale, widthScale);
+            scaledHeightPt = totalHeightPt * scale;
+            pageWidth = maxWidthPt * scale + margin * 2;
+            clampedPageWidth = Math.min(pageWidth, MAX_PDF_DIMENSION_PT);
+            clampedPageHeight = Math.min(Math.max(1, scaledHeightPt + margin * 2), MAX_PDF_DIMENSION_PT);
         }
 
         doc = createPdfDoc(pdfOptions, clampedPageHeight, clampedPageWidth, clampedPageWidth > clampedPageHeight ? 'landscape' : 'portrait');
@@ -743,7 +784,41 @@ async function buildPdfFromChunks(chunks, pdfOptions) {
         }
     }
 
-    return { buffer: doc.output('arraybuffer') };
+    return {
+        buffer: doc.output('arraybuffer'),
+        metrics: pdfOptions.debug ? buildPdfMetrics(doc, scale, layout) : null
+    };
+}
+
+function buildPdfMetrics(doc, scale, layout) {
+    const pageCount = getPdfPageCount(doc);
+    const pageSizes = [];
+    for (let page = 1; page <= pageCount; page += 1) {
+        if (typeof doc.setPage === 'function') {
+            doc.setPage(page);
+        }
+        const size = doc.internal.pageSize;
+        pageSizes.push({
+            width: size.getWidth(),
+            height: size.getHeight()
+        });
+    }
+    return {
+        pageCount,
+        pageSizes,
+        scale,
+        layout
+    };
+}
+
+function getPdfPageCount(doc) {
+    if (typeof doc.getNumberOfPages === 'function') {
+        return doc.getNumberOfPages();
+    }
+    if (typeof doc.internal?.getNumberOfPages === 'function') {
+        return doc.internal.getNumberOfPages();
+    }
+    return Math.max(1, (doc.internal?.pages?.length || 2) - 1);
 }
 
 function createPdfDoc(pdfOptions, customHeight, customWidth, orientationOverride) {

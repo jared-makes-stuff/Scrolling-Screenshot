@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
-  "name": "Rendered Capture",
+  "name": "Page Capture",
   "version": "0.1.0",
-  "description": "Capture rendered web content and export as PDF or PNG (full page, scrollable element, or document pages).",
+  "description": "Capture full pages or scrollable areas, then save PNG, image PDF, or native selectable-text PDF.",
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Capture",
+    "default_title": "Page Capture",
     "default_icon": "public/logo.png"
   },
   "icons": {
@@ -19,15 +19,10 @@
   },
   "permissions": [
     "activeTab",
-    "tabs",
+    "debugger",
     "scripting",
     "storage",
     "downloads",
-    "offscreen",
-    "webNavigation",
-    "debugger"
-  ],
-  "host_permissions": [
-    "<all_urls>"
+    "offscreen"
   ]
 }

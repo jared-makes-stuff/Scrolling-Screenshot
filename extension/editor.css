@@ -29,6 +29,14 @@ body {
   margin: 0;
 }
 
+.topbar .external-links {
+  flex: 0 0 auto;
+}
+
+.topbar .button-link {
+  min-width: 32px;
+}
+
 .workspace {
   flex: 1 1 auto;
   min-height: 0;
@@ -45,7 +53,7 @@ body {
 .panel {
   background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 15px;
+  border-radius: var(--radius);
   padding: 12px;
   box-shadow: var(--shadow);
   display: flex;
@@ -60,7 +68,8 @@ body {
   margin: 0;
   font-size: 12px;
   text-transform: uppercase;
-  letter-spacing: 0.14em;
+  letter-spacing: 0;
+  font-weight: 200;
   color: var(--text);
 }
 
@@ -79,14 +88,14 @@ body {
   align-items: center;
   gap: 6px;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0;
 }
 
 .tool-button.active {
   background: var(--text);
   border-color: var(--text);
   color: var(--bg);
-  box-shadow: 0 0 12px rgba(255, 255, 255, 0.3);
+  box-shadow: none;
 }
 
 .tool-icon {
@@ -94,7 +103,7 @@ body {
   height: 26px;
   display: grid;
   place-items: center;
-  border-radius: 12px;
+  border-radius: var(--radius-sm);
   background: var(--panel-2);
   border: 1px solid var(--border);
 }
@@ -136,7 +145,7 @@ body {
   display: grid;
   gap: 10px;
   padding: 10px;
-  border-radius: 12px;
+  border-radius: var(--radius);
   background: var(--panel-2);
   border: 1px solid var(--border);
 }
@@ -164,7 +173,7 @@ body {
   background: var(--text);
   border-color: var(--text);
   color: var(--bg);
-  box-shadow: 0 0 12px rgba(255, 255, 255, 0.3);
+  box-shadow: none;
 }
 
 .shape-button.active .shape-label {
@@ -246,9 +255,9 @@ body {
   background: var(--accent);
   color: var(--bg);
   border: none;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 200;
   cursor: pointer;
   transition: background 0.15s ease;
 }
@@ -273,14 +282,14 @@ body {
   height: 32px;
   background: transparent;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-sm);
   padding: 0;
 }
 
 .stage {
   background: var(--panel-2);
   border: 1px dashed var(--border);
-  border-radius: 15px;
+  border-radius: var(--radius);
   padding: 8px;
   display: flex;
   min-width: 0;
@@ -293,7 +302,7 @@ body {
   min-width: 0;
   overflow: auto;
   position: relative;
-  border-radius: 12px;
+  border-radius: var(--radius);
   background: var(--bg);
   padding: 10px;
 }
@@ -302,7 +311,7 @@ body {
   display: block;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-sm);
 }
 
 #previewScale {
@@ -311,7 +320,7 @@ body {
   background: var(--panel-2);
   color: var(--text);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   padding: 6px 8px;
 }
 
@@ -364,7 +373,7 @@ body {
   display: grid;
   gap: 8px;
   padding: 8px;
-  border-radius: 12px;
+  border-radius: var(--radius);
   background: var(--panel-2);
   border: 1px solid var(--border);
 }
@@ -386,7 +395,7 @@ body {
   background: var(--panel-2);
   color: var(--text);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   padding: 6px 8px;
 }
 

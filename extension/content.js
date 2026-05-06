@@ -8,6 +8,7 @@ const state = {
     animationStyle: null,
     backgroundStyle: null,
     hiddenElements: [],
+    redactedElements: [],
     originalOverflow: null
   },
   scrollLock: {
@@ -22,7 +23,7 @@ const state = {
 };
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (!message || !message.type) {
+  if (!message || typeof message !== 'object' || !message.type) {
     return;
   }
 
@@ -61,11 +62,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse({ error: error.message });
       });
       return true;
-    case 'WAIT_FOR_MANUAL_CAPTURE_KEY':
-      waitForManualCaptureKey().then(sendResponse).catch((error) => {
-        sendResponse({ error: error.message });
-      });
-      return true;
     case 'HUD_SHOW':
       showHud(message.message || 'Working...');
       sendResponse({ ok: true });
@@ -82,54 +78,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       hideHud();
       sendResponse({ ok: true });
       break;
-    case 'FOCUS_IFRAME':
-      focusIframe();
-      sendResponse({ ok: true });
-      break;
-    case 'GET_IFRAME_COORDS':
-      sendResponse(getIframeCoords());
-      break;
     default:
+      sendResponse({ error: 'Unknown content message type.' });
       break;
   }
 });
-
-// Get the iframe's screen coordinates for debugger click
-function getIframeCoords() {
-  const iframe = state.selection?._domRefs?.iframeElement;
-  if (!iframe) {
-    return { error: 'No iframe found' };
-  }
-  const rect = iframe.getBoundingClientRect();
-  return {
-    x: rect.left,
-    y: rect.top,
-    width: rect.width,
-    height: rect.height
-  };
-}
-
-// Focus the iframe element so keyboard events go to it
-function focusIframe() {
-  const iframe = state.selection?._domRefs?.iframeElement;
-  if (iframe) {
-    iframe.focus();
-    // Also click inside the iframe area to ensure it gets focus
-    const rect = iframe.getBoundingClientRect();
-    const x = rect.left + rect.width / 2;
-    const y = rect.top + rect.height / 2;
-
-    // Dispatch a click at the iframe center
-    const clickEvent = new MouseEvent('click', {
-      bubbles: true,
-      cancelable: true,
-      clientX: x,
-      clientY: y,
-      view: window
-    });
-    iframe.dispatchEvent(clickEvent);
-  }
-}
 
 function getMetrics() {
   const doc = document.documentElement;
@@ -176,7 +129,7 @@ const onCaptureKeyDown = (event) => {
   }
 };
 
-function prepareCapture(options) {
+function prepareCapture(options = {}) {
   if (!options) {
     return;
   }
@@ -191,6 +144,7 @@ function prepareCapture(options) {
   if (options.capture?.hideSticky) {
     state.styles.hiddenElements = hideStickyElements(document);
   }
+  state.styles.redactedElements = applyRedaction(options.capture);
 }
 
 function restoreCapture() {
@@ -199,6 +153,7 @@ function restoreCapture() {
   removeAnimationFreeze();
   restoreBackground();
   restoreHiddenElements();
+  restoreRedactedElements();
   releaseScrollLock();
   stopKeepAlive();
 }
@@ -284,58 +239,16 @@ async function handleIframeScroll(selection, domRefs, targetTop, waitMs) {
     };
   }
 
-  // Cross-origin iframe - use wheel/keyboard simulation
-  return await handleCrossOriginIframeScroll(selection, domRefs, targetTop, waitMs);
+  // Screenshot mode keeps cross-origin iframes to the visible frame area.
+  return await handleCrossOriginIframeScroll(selection, waitMs);
 }
 
-async function handleCrossOriginIframeScroll(selection, domRefs, targetTop, waitMs) {
-  const iframe = domRefs.iframeElement;
-  if (!iframe) {
-    return {
-      scrollTop: 0,
-      dpr: window.devicePixelRatio || 1,
-      scrollHeight: selection.scrollHeight,
-      clientHeight: selection.clientHeight
-    };
-  }
-
-  let scrollSucceeded = targetTop <= 0;
-
-  // Only scroll if targetTop > 0 (skip first capture)
-  if (targetTop > 0) {
-    const scrollAmount = Math.floor(selection.clientHeight * 0.85);
-
-    // Track if we've already focused the iframe (skip click on subsequent scrolls)
-    const isFirstScroll = !selection._iframeFocused;
-    if (isFirstScroll) {
-      selection._iframeFocused = true;
-    }
-
-    // Send scroll request to background script which injects into iframe
-    try {
-      const response = await chrome.runtime.sendMessage({
-        target: 'background',
-        type: 'SCROLL_IFRAME',
-        iframeSrc: iframe.src,
-        scrollAmount: scrollAmount,
-        skipFocusClick: !isFirstScroll  // Only click to focus on first scroll
-      });
-      scrollSucceeded = Boolean(response?.ok);
-    } catch (e) {
-      scrollSucceeded = false;
-    }
-  }
-
+async function handleCrossOriginIframeScroll(selection, waitMs) {
   await waitForStability(waitMs, selection.rect);
-
-  if (scrollSucceeded) {
-    selection._crossOriginScrollTop = targetTop;
-  }
-
   return {
-    scrollTop: scrollSucceeded ? targetTop : (selection._crossOriginScrollTop || 0),
+    scrollTop: 0,
     dpr: window.devicePixelRatio || 1,
-    scrollHeight: selection.scrollHeight,
+    scrollHeight: selection.clientHeight,
     clientHeight: selection.clientHeight
   };
 }
@@ -365,26 +278,6 @@ async function autoDetectScrollContainer() {
   const selection = buildSelection(candidate, rect);
   state.selection = selection;
   return selection;
-}
-
-/**
- * Wait for user to press a key for manual capture mode.
- * Space = capture current view
- * Enter = done capturing
- * Escape = cancel
- */
-function waitForManualCaptureKey() {
-  return new Promise((resolve) => {
-    const onKeyDown = (event) => {
-      if (event.key === ' ' || event.key === 'Space' || event.key === 'Enter' || event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        window.removeEventListener('keydown', onKeyDown, true);
-        resolve({ key: event.key, cancelled: event.key === 'Escape' });
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-  });
 }
 
 /**
@@ -615,8 +508,8 @@ function selectRect() {
     const overlay = createOverlay('crosshair');
     const box = document.createElement('div');
     box.style.position = 'fixed';
-    box.style.border = '2px solid #1f6feb';
-    box.style.background = 'rgba(31, 111, 235, 0.1)';
+    box.style.border = '2px solid #ffffff';
+    box.style.background = 'rgba(255, 255, 255, 0.12)';
     box.style.zIndex = '2147483647';
     box.style.pointerEvents = 'none';
     overlay.appendChild(box);
@@ -699,10 +592,10 @@ function selectElement() {
 
     const highlight = document.createElement('div');
     highlight.style.position = 'fixed';
-    highlight.style.border = '2px solid #48c0ff';
-    highlight.style.background = 'rgba(72, 192, 255, 0.15)';
-    highlight.style.boxShadow = '0 0 12px rgba(72, 192, 255, 0.85)';
-    highlight.style.outline = '1px solid rgba(72, 192, 255, 0.6)';
+    highlight.style.border = '2px solid #ffffff';
+    highlight.style.background = 'rgba(255, 255, 255, 0.14)';
+    highlight.style.boxShadow = 'none';
+    highlight.style.outline = '1px solid #000000';
     highlight.style.transition = 'all 60ms ease-out';
     highlight.style.zIndex = '2147483647';
     highlight.style.pointerEvents = 'none';
@@ -893,6 +786,96 @@ function restoreHiddenElements() {
   state.styles.hiddenElements = [];
 }
 
+function applyRedaction(captureOptions = {}) {
+  const elements = new Set();
+  if (captureOptions.redactSensitive) {
+    findSensitiveElements(document).forEach((element) => elements.add(element));
+  }
+  for (const selector of parseSelectorList(captureOptions.redactSelectors)) {
+    try {
+      document.querySelectorAll(selector).forEach((element) => elements.add(element));
+    } catch (error) {
+      // Ignore invalid custom selectors; capture should still continue.
+    }
+  }
+
+  const redacted = [];
+  for (const element of elements) {
+    if (!(element instanceof HTMLElement) || !isElementVisible(element)) {
+      continue;
+    }
+    redacted.push({
+      element,
+      color: element.style.color,
+      backgroundColor: element.style.backgroundColor,
+      borderColor: element.style.borderColor,
+      caretColor: element.style.caretColor,
+      textShadow: element.style.textShadow,
+      boxShadow: element.style.boxShadow,
+      filter: element.style.filter
+    });
+    element.style.color = 'transparent';
+    element.style.backgroundColor = '#000000';
+    element.style.borderColor = '#000000';
+    element.style.caretColor = 'transparent';
+    element.style.textShadow = 'none';
+    element.style.boxShadow = 'none';
+    element.style.filter = 'none';
+  }
+  return redacted;
+}
+
+function restoreRedactedElements() {
+  for (const entry of state.styles.redactedElements) {
+    entry.element.style.color = entry.color;
+    entry.element.style.backgroundColor = entry.backgroundColor;
+    entry.element.style.borderColor = entry.borderColor;
+    entry.element.style.caretColor = entry.caretColor;
+    entry.element.style.textShadow = entry.textShadow;
+    entry.element.style.boxShadow = entry.boxShadow;
+    entry.element.style.filter = entry.filter;
+  }
+  state.styles.redactedElements = [];
+}
+
+function findSensitiveElements(root) {
+  const selectors = [
+    'input[type="password"]',
+    'input[type="email"]',
+    'input[type="tel"]',
+    'input[type="number"]',
+    'input[name*="email" i]',
+    'input[name*="phone" i]',
+    'input[name*="token" i]',
+    'input[name*="secret" i]',
+    'input[name*="password" i]',
+    'textarea[name*="secret" i]',
+    'textarea[name*="token" i]',
+    '[autocomplete="one-time-code"]',
+    '[data-private]',
+    '[data-sensitive]'
+  ];
+  return Array.from(root.querySelectorAll(selectors.join(',')));
+}
+
+function parseSelectorList(value) {
+  if (typeof value !== 'string' || !value.trim()) {
+    return [];
+  }
+  return value
+    .split('\n')
+    .flatMap((line) => line.split(','))
+    .map((selector) => selector.trim())
+    .filter((selector) => selector.length > 0)
+    .slice(0, 25);
+}
+
+function isElementVisible(element) {
+  const rect = element.getBoundingClientRect();
+  const style = getComputedStyle(element);
+  return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
+}
+
 function applyAnimationFreeze() {
   if (state.styles.animationStyle) {
     return;
@@ -995,6 +978,7 @@ function showHud(message) {
     hud.style.padding = '8px 10px';
     hud.style.background = 'rgba(0, 0, 0, 0.75)';
     hud.style.color = '#ffffff';
+    hud.style.border = '1px solid rgba(255, 255, 255, 0.3)';
     hud.style.borderRadius = '6px';
     hud.style.fontSize = '12px';
     hud.style.maxWidth = '240px';
@@ -1004,6 +988,7 @@ function showHud(message) {
   }
   state.hud.textContent = message;
   state.hud.style.background = 'rgba(0, 0, 0, 0.75)';
+  state.hud.style.borderColor = 'rgba(255, 255, 255, 0.3)';
 }
 
 function updateHud(message) {
@@ -1017,7 +1002,8 @@ function updateHud(message) {
 function showHudError(message) {
   showHud(message);
   if (state.hud) {
-    state.hud.style.background = '#c0372b';
+    state.hud.style.background = '#000000';
+    state.hud.style.borderColor = '#ffffff';
   }
 }
 
